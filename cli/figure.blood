@@ -1,0 +1,359 @@
+/// Draws a function with box-drawing characters, as `site/figure.js` does for the page: what goes in is on
+/// the left, what comes out on the right, services come in from above and failures drop out below.
+namespace hematype
+
+/// What a piece of text is, for the colors of the terminal at hand.
+@derive(Copy, Eq)
+enum Ink { Plain, Space, Name, Hit, Flow, Line, Dim, Key, Service, Error, Logo }
+
+struct Seg { ink: Ink, text: str }
+struct Row { segs: Vec<Seg> }
+
+fn Row.new() -> Row { Row { segs: [] } }
+fn Row.of(ink: Ink, text: str) -> Row { let r = Row.new(); r.add(ink, text); r }
+fn Row.add(mut r: Row, ink: Ink, text: str) {
+    if text.len() > 0 { r.segs.push(Seg { ink, text: text.clone() }) }
+}
+fn Row.join(mut r: Row, more: Row) { for s in more.segs { r.add(s.ink, s.text) } }
+fn Row.with(a: Row, b: Row) -> Row { let r = a.clone(); r.join(b); r }
+
+/// Cells on screen: two for a full-width character.
+priv fn cells(s: str) -> u64 { ui.tokens.str_width_with(s, .Unicode) }
+fn Row.cells(r: Row) -> u64 {
+    let n: u64 = 0
+    for s in r.segs { n += cells(s.text) }
+    n
+}
+
+priv fn times(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+priv fn spaces(n: u64) -> str { times(" ", n) }
+priv fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+/// As much of `s` as fits in `w` cells.
+priv fn cut(s: str, w: u64) -> str {
+    let i: u64 = 0
+    let n: u64 = 0
+    while i < s.len() {
+        let j = next_char(s, i)
+        n += cells(s[i..j])
+        if n > w { break }
+        i = j
+    }
+    s[0..i].clone()
+}
+
+/// Marks that may not start a line in Japanese or Chinese text.
+priv const HANGING: str = "、。，．・：；！？）」』】〕》”’ーぁぃぅぇぉっゃゅょ"
+
+/// Cuts text where a line may end: after a run of spaces, a comma or an opening bracket, and between
+/// full-width characters.
+priv fn pieces(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let j = i
+        let gap = space_at(s, j)
+        if gap > 0 {
+            while j < s.len() && space_at(s, j) > 0 { j += space_at(s, j) }
+        } else {
+            let wide = false
+            let closed = false
+            while j < s.len() && space_at(s, j) == 0 {
+                let end = j + 1
+                while end < s.len() && !s.is_char_boundary(end) { end += 1 }
+                let c: str = s[j..end].clone()
+                let opens = c == "," || c == "(" || c == "<" || c == "{"
+                if closed && !opens { break }
+                if wide && !HANGING.contains(c) { break }
+                if cells(c) > 1 {
+                    if j > i && !wide { break }
+                    wide = true
+                }
+                if opens { closed = true }
+                j = end
+            }
+        }
+        out.push(s[i..j].clone())
+        i = j
+    }
+    out
+}
+
+/// Breaks a row into rows of at most `w` cells.
+priv fn wrap(row: Row, w: u64) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let line = Row.new()
+    let n: u64 = 0
+    for s in row.segs {
+        for piece in pieces(s.text) {
+            let x = piece.clone()
+            let k = cells(x)
+            let blank = x.trim().len() == 0
+            if n + k > w && n > 0 {
+                out.push(line.trimmed())
+                line = Row.new()
+                n = 0
+            }
+            if n == 0 && out.len() > 0 && blank { continue }
+            while k > w {
+                let head = cut(x, w)
+                if head.len() == 0 { break }
+                out.push(Row.of(s.ink, head))
+                x = x[head.len()..x.len()].clone()
+                k = cells(x)
+            }
+            line.add(s.ink, x)
+            n += k
+        }
+    }
+    if n > 0 { out.push(line.trimmed()) }
+    if out.len() == 0 { out.push(Row.new()) }
+    out
+}
+
+fn Row.trimmed(r: Row) -> Row {
+    let out = r.clone()
+    while out.segs.len() > 0 && out.segs[out.segs.len() - 1].text.trim().len() == 0 { out.segs.truncate(out.segs.len() - 1) }
+    out
+}
+
+/// Names in Blood's prelude need no `std.` in front.
+priv const PRELUDE: [str; 25] = [
+    "Ordering", "Option", "Result", "Atomic", "Malformed", "Mutex", "NotFound", "Shared", "Box", "Map", "Set", "Vec", "Default",
+    "Eq", "Hash", "Ord", "Clone", "Copy", "Discard", "Portable", "Shareable", "Show", "Storable", "", "",
+]
+priv fn short(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let at = try { s.find_from("std.", i)? } catch { std.NotFound { .. } => s.len() }
+        out.push(s[i..at])
+        if at == s.len() { break }
+        let end = at + 4
+        while end < s.len() && is_word(s.byte(end)) { end += 1 }
+        let name: str = s[at + 4..end].clone()
+        let own = (at == 0 || !is_word(s.byte(at - 1))) && name.len() > 0
+        let known = false
+        if own { for p in PRELUDE { if p == name { known = true } } }
+        out.push(if known { name } else { s[at..end].clone() })
+        i = end
+    }
+    out
+}
+
+/// A type's text, with `mut`, `move`, `view` and `fails` marked.
+priv fn type_row(ink: Ink, text: str) -> Row {
+    let row = Row.new()
+    let s = short(text)
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        if (i == 0 || !is_word(s.byte(i - 1))) && is_word(s.byte(i)) {
+            let j = i
+            while j < s.len() && is_word(s.byte(j)) { j += 1 }
+            let word: str = s[i..j].clone()
+            if j < s.len() && s.byte(j) == ' ' && (word == "mut" || word == "move" || word == "view" || word == "fails") {
+                row.add(ink, s[from..i].clone())
+                row.add(.Key, s[i..j + 1].clone())
+                from = j + 1
+                i = from
+                continue
+            }
+            i = j
+        } else { i += 1 }
+    }
+    row.add(ink, s[from..s.len()].clone())
+    row
+}
+
+/// What a figure shows: a function of the index, or what a query asked for.
+struct Port { mode: Mode, name: str, text: str, default: Option<str>, hit: bool }
+struct Shape { name: Row, ports: Vec<Port>, ret: str, ret_hit: bool, needs: Vec<str>, fails: Vec<str> }
+
+priv fn name_row(name: str) -> Row {
+    let tail: str = last_part(name).to_owned()
+    let row = Row.of(.Space, name[0..name.len() - tail.len()].clone())
+    row.add(.Name, tail)
+    row
+}
+
+fn Port.label(p: Port) -> Row {
+    let ink: Ink = if p.hit { .Hit } else { .Plain }
+    let row = Row.of(.Key, p.mode.word())
+    if p.name.len() > 0 { row.add(ink, "${p.name}: ") }
+    row.join(type_row(ink, p.text))
+    if p.default is .Some(d) { row.add(.Dim, " = ${if cells(d) > 28 { "…" } else { d.clone() }}") }
+    row
+}
+/// The mark on the wire: heavy when it fits the query, dashed when it can be left out.
+fn Port.bar(p: Port) -> str { if p.hit { "━" } else if p.default is .Some(_) { "┄" } else { "─" } }
+fn Port.ink(p: Port) -> Ink { if p.hit { .Flow } else { .Line } }
+
+priv fn shape_of(f: Item, map: Vec<u64>, ret_hit: bool) -> Shape {
+    let ports: Vec<Port> = []
+    for i in 0..f.params.len() {
+        let p: view Param = f.params[i]
+        ports.push(Port { mode: p.kid.mode, name: p.name.clone(), text: p.text.clone(), default: p.default.clone(), hit: map.contains(i) })
+    }
+    Shape { name: name_row(f.name), ports, ret: f.ret_text.clone(), ret_hit, needs: f.needs.clone(), fails: f.fails.clone() }
+}
+
+priv fn missing_shape(db: Db, q: Query) -> Shape {
+    let ports: Vec<Port> = []
+    if q.args is .Some(args) {
+        for a in args { ports.push(Port { mode: a.mode, name: "", text: db.pool.spell(a.node), default: .None, hit: true }) }
+    }
+    let name = if q.words.len() > 0 { "${std.text.join(q.words, " ")} ?" } else { "?" }
+    let none: Vec<str> = []
+    Shape {
+        name: Row.of(.Name, name), ports, ret: if q.ret is .Some(r) { db.pool.spell(r) } else { "" }, ret_hit: true,
+        needs: q.needs.clone() ?? none.clone(), fails: q.fails.clone() ?? none,
+    }
+}
+
+priv fn side(mut rows: Vec<Row>, at: u64, w: u64, lead: str, word: str, names: Vec<str>, ink: Ink) {
+    let text = Row.of(.Dim, word)
+    text.add(ink, std.text.join([short(n) for n in names], ", "))
+    let first = true
+    for l in wrap(text, std.num.max(less(w, at + 3), 1)) {
+        let row = Row.of(.Plain, spaces(at))
+        row.add(.Line, if first { lead.clone() } else { "   " })
+        row.join(l)
+        rows.push(row)
+        first = false
+    }
+}
+
+priv fn figure(s: Shape, w: u64) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    let inner = s.name.cells() + 2
+    let labels = [p.label() for p in s.ports]
+    let widest: u64 = 0
+    for l in labels { widest = std.num.max(widest, l.cells()) }
+    let left: u64 = if s.ports.len() > 0 { widest + 3 } else { 0 }
+    let out = type_row(if s.ret_hit { .Hit } else { .Plain }, s.ret)
+    let gives = s.ret.len() > 0
+    let svc = s.needs.len() > 0
+    let err = s.fails.len() > 0
+    let ret_ink: Ink = if s.ret_hit { .Flow } else { .Line }
+
+    if left + inner + 2 + (if gives { 4 + out.cells() } else { 0 }) <= w {
+        let n = std.num.max(1, s.ports.len())
+        let mid = (n - 1) / 2
+        let bars = times("─", inner - 2)
+        if svc { side(mut rows, left + 2, w, "╭╌ ", "needs ", s.needs, .Service) }
+        let top = Row.of(.Plain, spaces(left))
+        top.add(.Line, "┌─${if svc { "┴" } else { "─" }}$bars┐")
+        rows.push(top)
+        for i in 0..n {
+            let row = Row.new()
+            if i < s.ports.len() {
+                let p: view Port = s.ports[i]
+                row.add(.Plain, spaces(widest - labels[i].cells()))
+                row.join(labels[i])
+                row.add(.Plain, " ")
+                row.add(p.ink(), "${if p.mode == .Mut { "◄" } else { p.bar() }}${p.bar()}${if p.hit { "┥" } else { "┤" }}")
+            } else {
+                row.add(.Plain, spaces(left))
+                row.add(.Line, "│")
+            }
+            if i == mid { row.add(.Plain, " "); row.join(s.name); row.add(.Plain, " ") } else { row.add(.Plain, spaces(inner)) }
+            if i == mid && gives { row.add(ret_ink, if s.ret_hit { "┝━► " } else { "├─► " }); row.join(out) }
+            else { row.add(.Line, "│") }
+            rows.push(row)
+        }
+        let foot = Row.of(.Plain, spaces(left))
+        foot.add(.Line, "└─${if err { "┬" } else { "─" }}$bars┘")
+        rows.push(foot)
+        if err { side(mut rows, left + 2, w, "╰╌ ", "fails ", s.fails, .Error) }
+        return rows
+    }
+
+    // Too wide for that: the same parts, one under another.
+    let rule = times("─", std.num.max(1, less(std.num.min(w, inner + 2), 3)))
+    if svc { side(mut rows, 2, w, "╭╌ ", "needs ", s.needs, .Service) }
+    rows.push(Row.of(.Line, "┌─${if svc { "┴" } else { "─" }}$rule"))
+    for l in wrap(s.name, std.num.max(less(w, 2), 1)) { rows.push(Row.of(.Line, "│ ").with(l)) }
+    for i in 0..s.ports.len() {
+        let p: view Port = s.ports[i]
+        let lead = "${if p.hit { "┝" } else { "├" }}◄${p.bar()}${if p.mode == .Mut { "►" } else { p.bar() }}  "
+        stack(mut rows, Row.of(p.ink(), lead), labels[i], w)
+    }
+    if gives { stack(mut rows, Row.of(ret_ink, if s.ret_hit { "┝━━►  " } else { "├──►  " }), out, w) }
+    rows.push(Row.of(.Line, "└─${if err { "┬" } else { "─" }}$rule"))
+    if err { side(mut rows, 2, w, "╰╌ ", "fails ", s.fails, .Error) }
+    rows
+}
+
+priv fn stack(mut rows: Vec<Row>, lead: Row, text: Row, w: u64) {
+    let first = true
+    for l in wrap(text, std.num.max(less(w, 6), 1)) {
+        rows.push(if first { lead.with(l) } else { Row.of(.Line, "│     ").with(l) })
+        first = false
+    }
+}
+
+/// What the query asked for, around a function that isn't there.
+priv fn missing(db: Db, q: Query, w: u64) -> Vec<Row> {
+    let rows = figure(missing_shape(db, q), w)
+    for r in mut rows {
+        for s in mut r.segs { if s.ink == .Line { s.text = s.text.replace("─", "╌").replace("│", "╎") } }
+    }
+    rows
+}
+
+/// One line for a list: `s: str, sep: str ━► Vec<str>`.
+priv fn flow(s: Shape) -> Row {
+    let row = Row.new()
+    for i in 0..s.ports.len() {
+        if i > 0 { row.add(.Dim, ", ") }
+        row.join(s.ports[i].label())
+    }
+    if s.ports.len() == 0 { row.add(.Dim, "()") }
+    if s.ret.len() > 0 {
+        row.add(if s.ret_hit { .Flow } else { .Line }, if s.ret_hit { " ━► " } else { " ─► " })
+        row.join(type_row(if s.ret_hit { .Hit } else { .Plain }, s.ret))
+    }
+    if s.needs.len() > 0 { row.add(.Dim, "  needs "); row.add(.Service, std.text.join([short(n) for n in s.needs], ", ")) }
+    if s.fails.len() > 0 { row.add(.Dim, "  fails "); row.add(.Error, std.text.join([short(n) for n in s.fails], ", ")) }
+    row
+}
+
+/// How close a result is, from 5 (fits as is) to 1.
+priv fn level(fit: f64) -> u64 { 5 - std.num.min(4, ((fit + 0.35) / 0.65).to_u64()) }
+priv fn meter(fit: f64) -> str { "${times("■", level(fit))}${times("□", 5 - level(fit))}" }
+
+priv const WORD: [str; 3] = [
+    "╻ ╻┏━╸┏┳┓┏━┓╺┳╸╻ ╻┏━┓┏━╸",
+    "┣━┫┣╸ ┃┃┃┣━┫ ┃ ┗┳┛┣━┛┣╸ ",
+    "╹ ╹┗━╸╹ ╹╹ ╹ ╹  ╹ ╹  ┗━╸",
+]
+priv const DROP: [str; 7] = [
+    "      ▗▖      ",
+    "     ▟██▙     ",
+    "    ▟████▙    ",
+    "   ▟██████▙   ",
+    " ━━████████━━►",
+    "   ▜██████▛   ",
+    "    ▀████▀    ",
+]
+
+/// For terminals without these characters. One for one, so that nothing moves.
+priv fn ascii(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        let plain: str = match c {
+            0x2500 | 0x2501 | 0x2504 | 0x254c | 0x2550 | 0x2574 | 0x2578 | 0x257a => "-",
+            0x2502 | 0x2503 | 0x2506 | 0x254e | 0x2551 | 0x2577 | 0x2575 | 0x2579 | 0x257b => "|",
+            0x25ba => ">", 0x25c4 => "<", 0x25a0 => "#", 0x25a1 => ".", 0x2026 => "~", 0x203a => ">",
+            0x2191 => "^", 0x2193 => "v", 0xb7 | 0x2014 | 0x2013 => "-", 0x2018 | 0x2019 => "'", 0x201c | 0x201d => "\"",
+            _ => if c >= 0x2500 && c < 0x2580 { "+" } else if c >= 0x2580 && c < 0x25a0 { "#" } else { "" },
+        }
+        if plain.len() > 0 { out.push(plain) } else { out.push_char(c) }
+    }
+    out
+}

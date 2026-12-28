@@ -24,6 +24,15 @@
   const SCALARS = new Set(['u8', 'u16', 'u32', 'u64', 'u128', 'i8', 'i16', 'i32', 'i64', 'i128',
     'f16', 'f32', 'f64', 'bool', 'str', 'Never', 'never']);
 
+  // What goes wrong or differs is kept as a key of site/lang/*.json with its values, such as
+  // ['why.more', '2'], so that the page and the command line can say it in any language.
+  function error(at, key, ...args) {
+    const e = new Error([key, ...args].join(' '));
+    e.at = at;
+    e.say = [key, ...args];
+    return e;
+  }
+
   class Reader {
     constructor(src, opts) {
       this.src = src;
@@ -37,20 +46,15 @@
     eat(s) { if (this.s === s) { this.i++; return true; } return false; }
     want(s) {
       if (!this.eat(s)) {
-        const x = this.t[this.i];
-        const e = new Error(this.s ? `Expected "${s}" before "${this.s}"` : `Expected "${s}" at the end`);
-        e.at = x ? x.at : this.src.length;
-        throw e;
+        this.fail(...(this.s ? ['err.before', s, this.s] : ['err.end', s]));
       }
     }
-    fail(msg) {
+    fail(...say) {
       const x = this.t[this.i];
-      const e = new Error(msg);
-      e.at = x ? x.at : this.src.length;
-      throw e;
+      throw error(x ? x.at : this.src.length, ...say);
     }
     path() {
-      if (!IDENT.test(this.s)) this.fail(this.s ? `Expected a type before "${this.s}"` : 'Expected a type at the end');
+      if (!IDENT.test(this.s)) this.fail(...(this.s ? ['err.type_before', this.s] : ['err.type_end']));
       let n = this.next().s;
       while (this.s === '.' && IDENT.test(this.peek(1))) { this.i++; n += '.' + this.next().s; }
       return n;
@@ -220,7 +224,7 @@
       else if (k === 'requires' || k === 'ensures' || k === 'where') {
         const x = r.text(TAIL);
         if (x) f.tail.push(k + ' ' + x);
-      } else r.fail(`Unexpected "${k}"`);
+      } else r.fail('err.unexpected', k);
     }
     return f;
   }
@@ -301,7 +305,7 @@
       }
     }
     if (r.eat('->')) { r.o.top = false; if (r.s) q.ret = r.type(true); }
-    if (r.s) r.fail(`Unexpected "${r.s}"`);
+    if (r.s) r.fail('err.unexpected', r.s);
     const gen = t => mapType(t, x => (/^[A-Z]\d?$/.test(x.n) && !x.a.length ? { k: 'g', n: x.n } : x));
     if (q.args) q.args = q.args.map(x => ({ m: x.m, t: gen(x.t) }));
     if (q.ret) q.ret = gen(q.ret);
@@ -410,50 +414,50 @@
 
   // A value of type `q` handed to a parameter of type `t`. Reads borrow, so owned buffers fit slices.
   function accepts(q, t, b, env) {
-    let best = { c: INF, b, why: '' };
+    let best = { c: INF, b, why: null };
     const take = (c, nb, why) => { if (c < best.c) best = { c, b: nb, why }; };
     const b0 = fork(b);
-    take(same(q, t, b0), b0, '');
+    take(same(q, t, b0), b0, null);
     if (best.c < 0.1) return best;
     const inner = t.k === 'v' ? t.t : t;
     if (inner.k === 's') {
       const nb = fork(b);
-      if (isVec(q)) take(0.12 + (q.a[0] ? same(q.a[0], inner.t, nb) : 0.1), nb, `${show(q)} borrows as ${show(t)}`);
-      else if (q.k === 'r') take(0.12 + same(q.t, inner.t, nb), nb, `${show(q)} borrows as ${show(t)}`);
-      else if (isBytes(q)) take(0.15 + same(U8, inner.t, nb), nb, `${show(q)} borrows as ${show(t)}`);
-      else if (isName(q, 'str') && isName(inner.t, 'u8')) take(0.3, nb, 'str borrows as [u8]');
+      if (isVec(q)) take(0.12 + (q.a[0] ? same(q.a[0], inner.t, nb) : 0.1), nb, ['why.borrows', show(q), show(t)]);
+      else if (q.k === 'r') take(0.12 + same(q.t, inner.t, nb), nb, ['why.borrows', show(q), show(t)]);
+      else if (isBytes(q)) take(0.15 + same(U8, inner.t, nb), nb, ['why.borrows', show(q), show(t)]);
+      else if (isName(q, 'str') && isName(inner.t, 'u8')) take(0.3, nb, ['why.borrows', 'str', '[u8]']);
     }
     if (isName(t, VEC) && t.a.length) {
       const nb = fork(b);
-      if (q.k === 's') take(0.7 + same(q.t, t.a[0], nb), nb, `Wants a Vec, not a slice`);
+      if (q.k === 's') take(0.7 + same(q.t, t.a[0], nb), nb, ['why.wants_vec']);
     }
     if (t.k === 'p' && env.refined[t.n]) {
       const nb = fork(b);
       const c = same(q, env.refined[t.n], nb);
-      take(0.35 + c, nb, `${last(t.n)} is a checked ${show(env.refined[t.n])}`);
+      take(0.35 + c, nb, ['why.checked', last(t.n), show(env.refined[t.n])]);
     }
     return best;
   }
 
   // A function that gives `t` (and may fail) where the query asks for `q`.
   function yields(q, t, fails, b) {
-    let best = { c: INF, b, why: '' };
+    let best = { c: INF, b, why: null };
     const take = (c, nb, why) => { if (c < best.c) best = { c, b: nb, why }; };
     let nb = fork(b);
-    take(same(q, t, nb), nb, '');
+    take(same(q, t, nb), nb, null);
     if (best.c < 0.1) return best;
     if (t.k === 'p' && t.a.length && (t.n === OPT || t.n === RES)) {
       nb = fork(b);
-      take(0.3 + same(q, t.a[0], nb), nb, t.n === OPT ? 'Gives an Option' : 'Gives a Result');
+      take(0.3 + same(q, t.a[0], nb), nb, [t.n === OPT ? 'why.option' : 'why.result']);
     }
     if (q.k === 'p' && q.a.length && fails && (nameCost(q.n, OPT) < INF || nameCost(q.n, RES) < INF)) {
       nb = fork(b);
-      take(0.35 + same(q.a[0], t, nb), nb, nameCost(q.n, OPT) < INF ? 'Fails where you asked for .None' : 'Fails where you asked for .Err');
+      take(0.35 + same(q.a[0], t, nb), nb, ['why.fails', nameCost(q.n, OPT) < INF ? '.None' : '.Err']);
     }
     const ti = t.k === 'v' ? t.t : t;
-    if (isVec(q) && ti.k === 's') { nb = fork(b); take(0.35 + (q.a[0] ? same(q.a[0], ti.t, nb) : 0.1), nb, 'Gives a borrowed slice'); }
-    if (q.k === 's' && t.k === 'p' && t.n === VEC) { nb = fork(b); take(0.2 + same(q.t, t.a[0], nb), nb, 'Gives an owned Vec'); }
-    if (isBytes(q) && t.k === 'p' && t.n === VEC && isName(t.a[0], 'u8')) take(0.6, fork(b), 'Gives a Vec<u8>');
+    if (isVec(q) && ti.k === 's') { nb = fork(b); take(0.35 + (q.a[0] ? same(q.a[0], ti.t, nb) : 0.1), nb, ['why.slice']); }
+    if (q.k === 's' && t.k === 'p' && t.n === VEC) { nb = fork(b); take(0.2 + same(q.t, t.a[0], nb), nb, ['why.owned']); }
+    if (isBytes(q) && t.k === 'p' && t.n === VEC && isName(t.a[0], 'u8')) take(0.6, fork(b), ['why.bytes']);
     return best;
   }
 
@@ -503,14 +507,14 @@
         const y = yields(q.ret, x, f.x.length > 0, b);
         if (y.c === INF) return;
         c += y.c + (open ? 1.2 : 0);
-        if (y.why) why = why.concat(y.why);
+        if (y.why) why = [...why, y.why];
       }
       let extra = 0, optional = 0;
       for (let i = 0; i < n; i++) if (!used[i]) { if (f.p[i].d !== undefined) optional++; else extra++; }
       const each = q.args ? 0.8 : 0.12;
       c += extra * each + optional * 0.08;
       if (c > LIMIT || (best && c >= best.c)) return;
-      if (q.args && extra) why = why.concat(extra === 1 ? '1 more argument' : `${extra} more arguments`);
+      if (q.args && extra) why = [...why, extra === 1 ? ['why.one_more'] : ['why.more', String(extra)]];
       best = { c, why, map: map.slice() };
     };
 
@@ -530,7 +534,7 @@
         map[i] = j;
         const swapped = j < lastAt;
         place(i + 1, c + r.c + mode + (swapped ? 0.3 : 0), r.b,
-          swapped && !why.includes('Different argument order') ? why.concat(r.why || [], 'Different argument order') : r.why ? why.concat(r.why) : why,
+          [...why, ...(r.why ? [r.why] : []), ...(swapped && !why.some(w => w[0] === 'why.order') ? [['why.order']] : [])],
           Math.max(lastAt, j));
         used[j] = false;
       }

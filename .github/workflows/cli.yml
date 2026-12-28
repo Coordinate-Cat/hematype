@@ -1,0 +1,78 @@
+name: Command line tool
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cli/**'
+      - 'site/engine.js'
+      - 'site/figure.js'
+      - 'site/index.json'
+      - 'site/services.json'
+      - 'site/lang/**'
+      - 'test/**'
+      - 'build/cli.sh'
+      - 'build/pack.mjs'
+      - 'build/get-blood.sh'
+      - '.github/workflows/cli.yml'
+  # update.yml calls it after a new index, since a commit made by a workflow doesn't start another one.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { on: ubuntu-latest, name: linux-x86_64 }
+          - { on: ubuntu-24.04-arm, name: linux-arm64 }
+          - { on: macos-latest, name: macos-arm64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq musl-dev
+      - run: sh build/cli.sh
+      - run: node --test test/*.test.mjs
+      - run: mv cli/hematype hematype-${{ matrix.name }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hematype-${{ matrix.name }}
+          path: hematype-${{ matrix.name }}
+
+  # One release per version of the tool and of the index. To release a change to the tool, raise its version in cli/.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - run: |
+          tool=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' cli/package.blood)
+          blood=$(node -p 'JSON.parse(require("fs").readFileSync("site/services.json", "utf8")).version')
+          tag=v$tool-blood.$blood
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is out already"; exit 0; fi
+          cat LICENSE site/blood-license.txt > out/LICENSES.txt
+          cd out
+          sha256sum hematype-* > SHA256SUMS
+          gh release create "$tag" hematype-* SHA256SUMS LICENSES.txt --target "$(git -C .. rev-parse HEAD)" --latest \
+            --title "hematype $tool, Blood $blood" \
+            --notes "Searches the functions of Blood $blood. Install: \`curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh\`"

@@ -1,0 +1,111 @@
+/// The index as the search reads it, unpacked from `data.blood`.
+namespace hematype
+
+struct Generic { id: u32, name: str, bound: str, bounds: Vec<str> }
+struct Param { kid: Kid, name: str, text: str, default: Option<str> }
+struct Item {
+    name: str, pkg: str, file: str, line: str, weight: f64,
+    gen: Vec<Generic>, params: Vec<Param>, ret: u32, ret_text: str,
+    needs: Vec<str>, fails: Vec<str>,
+    /// `fails` without the failures that a closure argument passes on.
+    errors: Vec<str>,
+    terms: str, doc: str, lower: str, doc_lower: str,
+}
+struct Layer { name: str, pkg: str, doc: str }
+
+struct Db {
+    version: str, pool: Pool, items: Vec<Item>, types: Vec<str>,
+    impls: Map<str, Vec<str>>,
+    /// By name, the type that a checked type such as `std.NonZeroU64` wraps, 0 for others.
+    refined: Vec<u32>,
+    flags: Map<str, str>, layers: Map<str, Vec<Layer>>,
+    langs: Vec<Lang>, u8_type: u32, unit_type: u32,
+}
+
+priv fn split_list(s: str, sep: str) -> Vec<str> { if s.len() == 0 { [] } else { s.split(sep) } }
+
+/// Fails only when `data.blood` was packed by a different version of `build/pack.mjs`.
+fn Db.open() -> Db fails { Bad } {
+    let gz = try { std.enc.base64_decode_vec(PACKED, .Standard)? } catch { std.Malformed { .. } => fail Bad { say: ["The index is damaged"] } }
+    let raw = try { std.compress.gzip.decompress(gz, 200_000_000)? } catch { _ => fail Bad { say: ["The index is damaged"] } }
+    let text = try { std.bytes.to_str(raw)? } catch { std.Malformed { .. } => fail Bad { say: ["The index is damaged"] } }
+    let pool = Pool.new()
+    let u8_type = pool.add(.Path, "u8", [])
+    let unit_type = pool.unit()
+    let db = Db {
+        version: "", pool, items: Vec.with_capacity(20_000), types: [], impls: Map.new<str, Vec<str>>(), refined: [],
+        flags: Map.new<str, str>(), layers: Map.new<str, Vec<Layer>>(), langs: [], u8_type, unit_type,
+    }
+    for line in text.lines() {
+        let c = line.split("\t")
+        let kind = c[0]
+        if kind == "F" { db.items.push(read_item(c, mut db.pool)?) }
+        else if kind == "M" {
+            let at = db.langs.len() - 1
+            db.langs[at].words.insert(c[1].clone(), c[2].clone())
+        }
+        else if kind == "L" { db.langs.push(Lang { id: c[1].clone(), name: c[2].clone(), words: Map.new<str, str>() }) }
+        else if kind == "V" { db.version = c[1].clone() }
+        else if kind == "T" { db.types = c[1].split("\u{1f}") }
+        else if kind == "I" { db.impls.insert(c[1].clone(), split_list(c[2], "\u{1f}")) }
+        else if kind == "P" { db.flags.insert(c[1].clone(), c[2].clone()) }
+        else if kind == "R" {
+            let of = db.pool.add(.Path, c[2], [])
+            let id = db.pool.intern(c[1]).to_u64()
+            while db.refined.len() <= id { db.refined.push(0) }
+            db.refined[id] = of
+        }
+        else if kind == "S" {
+            let layers: Vec<Layer> = []
+            for l in split_list(c[2], "\u{1f}") {
+                let x = l.split("\u{1e}")
+                layers.push(Layer { name: x[0].clone(), pkg: x[1].clone(), doc: x[2].clone() })
+            }
+            db.layers.insert(c[1].clone(), layers)
+        }
+    }
+    db
+}
+
+priv fn read_type(s: str, gens: Vec<str>, mut p: Pool) -> u32 fails { Bad } {
+    let r = Reader.new(s, false)
+    let t = r.type_of(mut p, true)?
+    if gens.len() > 0 { p.bind(t, .Some(gens.clone()), true) }
+    t
+}
+
+priv fn read_item(c: Vec<str>, mut p: Pool) -> Item fails { Bad } {
+    let fails = split_list(c[8], "\u{1f}")
+    let gens: Vec<str> = []
+    let gen: Vec<Generic> = []
+    for g in split_list(c[11], "\u{1f}") {
+        let x = g.split("\u{1e}")
+        let bounds: Vec<str> = []
+        for b in split_list(x[1], "+") { bounds.push((b.split("<"))[0].trim()) }
+        gens.push(x[0].clone())
+        gen.push(Generic { id: p.intern(x[0]), name: x[0].clone(), bound: x[1].clone(), bounds })
+    }
+    // `fails E` can pass on a closure's failure without declaring E.
+    for x in fails { if one_capital(x) && !gens.contains(x) { gens.push(x.clone()) } }
+    let params: Vec<Param> = []
+    for s in split_list(c[12], "\u{1f}") {
+        let x = s.split("\u{1e}")
+        let mode: Mode = if x[0] == "mut" { .Mut } else if x[0] == "move" { .Move } else { .Read }
+        let default: Option<str> = if x[3].len() > 0 { .Some(x[3][1..x[3].len()].clone()) } else { .None }
+        params.push(Param { kid: Kid { node: read_type(x[2], gens, mut p)?, mode }, name: x[1].clone(), text: x[2].clone(), default })
+    }
+    let errors = [x.clone() for x in fails if !gens.contains(x)]
+    Item {
+        name: c[1].clone(), pkg: c[2].clone(), file: c[3].clone(), line: c[4].clone(),
+        weight: std.num.parse_f64(c[5]) ?? 0.0,
+        gen, params, ret: if c[6].len() > 0 { read_type(c[6], gens, mut p)? } else { 0 }, ret_text: c[6].clone(),
+        needs: split_list(c[7], "\u{1f}"), fails, errors,
+        terms: c[9].clone(), doc: c[10].clone(), lower: std.text.lower(c[1]), doc_lower: std.text.lower(c[10]),
+    }
+}
+
+/// The call as Blood wants it written: `mut` and `move` at the call, `?` when it can fail.
+fn Item.call(f: Item) -> str {
+    let args = ["${p.kid.mode.word()}${p.name}" for p in f.params if p.default.is_none()]
+    "${f.name}(${std.text.join(args, ", ")})${if f.errors.len() > 0 { "?" } else { "" }}"
+}

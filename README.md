@@ -12,23 +12,58 @@ Finds functions in the [Blood](https://github.com/anomalyco/blood) standard libr
     str -> str needs {Fs, Env}      and needs no other service
     parse date                      words in names and docs
 
+Every result is drawn as a figure: what goes in on the left, what comes out on the right, services from above, failures below. Heavy lines are what fits your search.
+
+                    ╭╌ needs std.sys.Fs
+                  ┌─┴───────────────┐
+      path: str ━━┥ std.sys.Fs.read ┝━► Vec<u8>
+                  └─┬───────────────┘
+                    ╰╌ fails std.sys.IoError
+
+## In your terminal
+
+The same search and figures, as one program written in Blood. It holds the index, so it works offline.
+
+    curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh
+
+This puts `hematype` in `~/.local/bin`, or in `$HEMATYPE_DIR`. There are programs for Linux (x86-64, arm64) and macOS (Apple silicon). You can also take one from [Releases](https://github.com/Coordinate-Cat/hematype/releases/latest) by hand, or run `sh build/cli.sh` to build `cli/hematype` yourself.
+
+    hematype                          search as you type
+    hematype 'str, str -> Vec<str>'   print what fits, the closest one in full
+    hematype --json 'str -> u64'      one JSON object per line, for scripts and agents
+
+`hematype --help` lists the rest. If the lines don't meet in your terminal, use `--ascii`.
+
+## Languages
+
+English, 日本語, 简体中文, 한국어 and Español, on the page and in the terminal. Both follow your system, and `?lang=ja` or `--lang ja` (or `HEMATYPE_LANG=ja`) sets one. Blood's keywords and docs stay as they are in the source.
+
+To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate it, and add it to `site/lang/list.json`. `node --test test/lang.test.mjs` checks that nothing is missing. Corrections are welcome, above all to the Chinese, Korean and Spanish, which no native speaker has read yet.
+
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `site/` | The whole site. Static files, no build step: `python3 -m http.server -d site` |
 | `site/engine.js` | Signature parser, query parser and matcher. No dependencies |
+| `site/figure.js` | Draws a function as text |
+| `site/lang/` | Messages, one file per language, for the page and the tool |
+| `site/install.sh` | Installs the command line tool |
 | `site/index.json`, `site/services.json` | Generated |
 | `build/update.sh` | Finds the newest Blood release and rebuilds if it is new |
 | `build/refresh.sh` | Rebuilds both for one Blood release |
 | `build/get-blood.sh` | Fetches one compiler release and checks its SHA-256 |
+| `cli/` | The command line tool, in Blood |
+| `build/cli.sh`, `build/pack.mjs` | Build it, with the index and the messages inside |
 | `build/build.mjs` | Turns the compiler's output into the index |
 | `build/probe.mjs`, `build/check.py` | Write a call to every function from the index and let `blood check` judge it |
-| `test/` | `node --test test/engine.test.mjs` |
+| `test/` | `node --test test/*.test.mjs`. `cli.test.mjs` compares the tool with the page and needs `cli/hematype` |
 
 ## Publishing
 
 `.github/workflows/update.yml` looks for a new Blood release every Monday at about 9:00 in Japan, rebuilds the index, commits it and publishes `site/` to GitHub Pages. In the repository's Settings, under Pages, set the source to GitHub Actions once. Run it by hand from the Actions tab.
+
+`.github/workflows/cli.yml` builds and tests the command line tool on each platform. It makes a release when there is a new version of the index, or of the tool in `cli/package.blood` and `cli/main.blood`.
 
 ## A new Blood release
 
@@ -36,6 +71,8 @@ Finds functions in the [Blood](https://github.com/anomalyco/blood) standard libr
 
     sh build/get-blood.sh 0.0.26 .work/bin
     PATH="$PWD/.work/bin:$PATH" sh build/refresh.sh 0.0.26
+
+The tool in `cli/` keeps building with the Blood version named in `cli/package.blood`, and only its index changes. Raise that version by hand, since Blood's syntax still changes.
 
 It ends in `PASS` or `STOP`. It stops when a test fails, when the compiler accepts under 98% of the calls, or when over a tenth of the functions are gone. In the `refused` lines, `unbound_name` and `type_mismatch` mean the index is wrong. `type_argument`, `view_escapes` and `unsupported construct` are usually limits of a generic wrapper.
 
@@ -49,4 +86,4 @@ Each argument is placed on a parameter, and differences add cost: a `Vec<T>` bor
 
 ## License
 
-Hematype is under the [MIT license](LICENSE). The signatures and docs in `site/index.json` and `site/services.json` come from Blood, under its own MIT license in [`site/blood-license.txt`](site/blood-license.txt).
+Hematype is under the [MIT license](LICENSE). The signatures and docs in `site/index.json` and `site/services.json` come from Blood, under its own MIT license in [`site/blood-license.txt`](site/blood-license.txt). So do the parts of Blood's library inside the command line tool. The page's font is JetBrains Mono, under the [Open Font License](site/font/OFL.txt).

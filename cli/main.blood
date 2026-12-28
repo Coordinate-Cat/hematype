@@ -1,0 +1,267 @@
+/// `hematype`: finds functions in Blood's standard library and packages by type, services and failures.
+namespace hematype
+
+priv const VERSION: str = "0.1.0"
+
+struct Options {
+    words: Vec<str> = [], limit: str = "8", have: Option<str> = .None, safe: bool = false, pkg: str = "", lang: Option<str> = .None,
+    live: bool = false, json: bool = false, ascii: bool = false, plain: bool = false, version: bool = false, help: bool = false,
+    bad: Option<str> = .None,
+}
+
+/// A query may start with an arrow, which is not an option.
+priv fn read_args(args: Vec<str>) -> Options {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a: str = args[i].clone()
+        i += 1
+        if !a.starts_with("-") || a.starts_with("->") || a == "-" { o.words.push(a); continue }
+        if a == "--" { while i < args.len() { o.words.push(args[i].clone()); i += 1 }; break }
+        let key = a.clone()
+        let value: Option<str> = .None
+        if a.starts_with("--") {
+            let cut = try { a.find("=")? } catch { std.NotFound { .. } => 0 }
+            if cut > 0 { key = a[0..cut].clone(); value = .Some(a[cut + 1..a.len()].clone()) }
+        }
+        let takes = key == "-n" || key == "--limit" || key == "--have" || key == "--pkg" || key == "--lang"
+        if takes && value.is_none() && i < args.len() { value = .Some(args[i].clone()); i += 1 }
+        if takes != value.is_some() { o.bad = .Some(a); return o }
+        let v = value ?? ""
+        match key {
+            "-n" | "--limit" => { o.limit = v },
+            "--have" => { o.have = .Some(v) },
+            "--pkg" => { o.pkg = v },
+            "--lang" => { o.lang = .Some(v) },
+            "--safe" => { o.safe = true },
+            "-i" | "--interactive" => { o.live = true },
+            "--json" => { o.json = true },
+            "--ascii" => { o.ascii = true },
+            "--no-color" => { o.plain = true },
+            "-V" | "--version" => { o.version = true },
+            "-h" | "--help" => { o.help = true },
+            _ => { o.bad = .Some(a); return o },
+        }
+    }
+    o
+}
+
+priv fn sgr(ink: Ink) -> str {
+    match ink {
+        .Plain => "", .Space | .Dim => "2", .Name => "1", .Hit => "33", .Flow => "1;33", .Line | .Logo => "31",
+        .Key => "35", .Service => "36", .Error => "91",
+    }
+}
+
+struct Paint { color: bool, ascii: bool }
+
+fn Paint.text(p: Paint, rows: Vec<Row>) -> str {
+    let out = ""
+    for r in rows {
+        for s in r.trimmed().segs {
+            let text = if p.ascii { ascii(s.text) } else { s.text.clone() }
+            let code = sgr(s.ink)
+            if p.color && code.len() > 0 { out.push("\u{1b}[${code}m$text\u{1b}[0m") } else { out.push(text) }
+        }
+        out.push("\n")
+    }
+    out
+}
+
+/// One line of the help: what to type, then what it does from cell `w` on.
+priv fn entry(db: Db, t: Tongue, w: u64, left: str, key: str) -> Row {
+    let r = Row.of(.Hit, "  $left")
+    r.add(.Plain, spaces(std.num.max(less(w, cells(left)), 2)))
+    r.add(.Plain, t.say(db, [key.clone(), std.text.join(["${l.id} (${l.name})" for l in db.langs], ", ")]))
+    r
+}
+priv fn head(db: Db, t: Tongue, key: str) -> Row { Row.of(.Name, t.word(db, key)) }
+
+priv fn help(db: Db, t: Tongue) -> Vec<Row> {
+    let rows = logo(db, t, 80)
+    rows.push(Row.new())
+    rows.push(head(db, t, "cli.usage"))
+    rows.push(entry(db, t, 34, "hematype", "cli.usage.live"))
+    rows.push(entry(db, t, 34, "hematype 'str, str -> Vec<str>'", "cli.usage.once"))
+    rows.push(Row.new())
+    rows.push(Row.of(.Dim, "  ${t.word(db, "cli.quotes")}"))
+    rows.push(Row.new())
+    rows.push(head(db, t, "cli.queries"))
+    rows.push(entry(db, t, 34, "'str -> u64'", "ask.basic"))
+    rows.push(entry(db, t, 34, "'mut Vec<T>, T'", "ask.takes"))
+    rows.push(entry(db, t, 34, "'-> std.sys.SocketAddr'", "ask.makes"))
+    rows.push(entry(db, t, 34, "'sort: [T]'", "ask.name"))
+    rows.push(entry(db, t, 34, "'str -> Vec<u8> fails {}'", "ask.safe"))
+    rows.push(entry(db, t, 34, "'str -> str needs {Fs, Env}'", "ask.needs"))
+    rows.push(entry(db, t, 34, "parse date", "ask.words"))
+    rows.push(Row.new())
+    rows.push(head(db, t, "cli.options"))
+    rows.push(entry(db, t, 23, "-n, --limit N", "cli.opt.limit"))
+    rows.push(entry(db, t, 23, "    --have LIST", "cli.opt.have"))
+    rows.push(entry(db, t, 23, "    --safe", "cli.opt.safe"))
+    rows.push(entry(db, t, 23, "    --pkg NAME", "cli.opt.pkg"))
+    rows.push(entry(db, t, 23, "-i, --interactive", "cli.opt.interactive"))
+    rows.push(entry(db, t, 23, "    --json", "cli.opt.json"))
+    rows.push(entry(db, t, 23, "    --lang ID", "cli.opt.lang"))
+    rows.push(entry(db, t, 23, "    --ascii", "cli.opt.ascii"))
+    rows.push(entry(db, t, 23, "    --no-color", "cli.opt.color"))
+    rows.push(Row.of(.Plain, "-V, --version").indent())
+    rows.push(Row.of(.Plain, "-h, --help").indent())
+    rows.push(Row.new())
+    rows.push(Row.of(.Dim, t.word(db, "cli.exit")))
+    rows
+}
+fn Row.indent(r: Row) -> Row { Row.of(.Plain, "  ").with(r) }
+
+priv fn rule(title: str, w: u64) -> Row {
+    let r = Row.of(.Line, "──")
+    let head = cut(title, less(w, 4))
+    r.add(.Name, " $head ")
+    r.add(.Line, times("─", less(w, cells(head) + 4)))
+    r
+}
+
+/// The results of one search, the closest in full and the rest as a list.
+priv fn page(db: Db, q: Query, hits: Vec<Hit>, text: str, o: Limits, limit: u64, t: Tongue, w: u64) -> Vec<Row> {
+    let rows: Vec<Row> = [rule(count(db, hits.len(), text, t), w), Row.new()]
+    if hits.len() == 0 { for r in nothing(db, q, o, t, w) { rows.push(r.clone()) }; return rows }
+    for r in detail(db, hits[0], t, w) { rows.push(r.clone()) }
+    let n = std.num.min(limit, hits.len())
+    if n > 1 {
+        rows.push(Row.new())
+        rows.push(rule(t.word(db, "also"), w))
+    }
+    for i in 1..n {
+        let end = i + 1 == n
+        let (a, b) = item(db, hits[i], t, w - 3)
+        rows.push(Row.of(.Line, if end { "└─ " } else { "├─ " }).with(a))
+        rows.push(Row.of(.Line, if end { "   " } else { "│  " }).with(b))
+    }
+    rows
+}
+
+priv fn json_list(mut out: std.bytes.Bytes, list: [str]) {
+    out.push_str("[")
+    for i in 0..list.len() { if i > 0 { out.push_str(",") }; std.json.push_str(mut out, list[i]) }
+    out.push_str("]")
+}
+
+/// One result on one line. Its notes are in English in every language, for programs to read.
+priv fn json_line(db: Db, h: Hit, mut out: std.bytes.Bytes) {
+    let f: view Item = db.items[h.item]
+    out.push_str("{\"name\":"); std.json.push_str(mut out, f.name)
+    out.push_str(",\"package\":"); std.json.push_str(mut out, f.pkg)
+    out.push_str(",\"params\":[")
+    for i in 0..f.params.len() {
+        let p: view Param = f.params[i]
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":"); std.json.push_str(mut out, p.name)
+        out.push_str(",\"type\":"); std.json.push_str(mut out, p.text)
+        if p.kid.mode != .Read { out.push_str(",\"mode\":"); std.json.push_str(mut out, p.kid.mode.word().trim()) }
+        if p.default is .Some(d) { out.push_str(",\"default\":"); std.json.push_str(mut out, d) }
+        out.push_str("}")
+    }
+    out.push_str("],\"returns\":")
+    if f.ret_text.len() > 0 { std.json.push_str(mut out, f.ret_text) } else { out.push_str("null") }
+    out.push_str(",\"needs\":"); json_list(mut out, f.needs)
+    out.push_str(",\"fails\":"); json_list(mut out, f.fails)
+    out.push_str(",\"call\":"); std.json.push_str(mut out, f.call())
+    if h.typed { out.push_str(",\"closeness\":"); out.push_u64(level(h.fit)) }
+    out.push_str(",\"notes\":")
+    json_list(mut out, [Tongue { at: 0 }.say(db, y.say(db)) for y in h.why])
+    out.push_str(",\"doc\":"); std.json.push_str(mut out, f.doc)
+    out.push_str(",\"source\":"); std.json.push_str(mut out, "${f.file}#L${f.line}")
+    out.push_str("}\n")
+}
+
+priv fn stop(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hematype: $message")
+    2
+}
+
+/// Writes to standard output. A closed pipe, such as `| head` leaves, is no error.
+priv fn put(bytes: [u8]) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(bytes)?; 0 } catch {
+        std.sys.IoError { kind, .. } => if kind is .BrokenPipe { 0 } else { 2 },
+    }
+}
+
+priv fn env_of(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys } {
+        let a = read_args(std.os.args())
+        let db = try { Db.open()? } catch { Bad { say } => return stop(say[0]) }
+
+        // The language: asked for, then the locale, in the order that the C library reads it.
+        let locale = ""
+        for name in ["LC_ALL", "LC_MESSAGES", "LANG"] { if locale.len() == 0 { locale = env_of(name) } }
+        let t = Tongue { at: lang_of_locale(db, locale) ?? 0 }
+        let wish = a.lang.clone() ?? env_of("HEMATYPE_LANG")
+        if wish.len() > 0 {
+            if lang_of_locale(db, wish) is .Some(i) { t = Tongue { at: i } }
+            else if a.lang.is_some() { return stop(t.say(db, ["cli.bad.language", wish, std.text.join([l.id.clone() for l in db.langs], ", ")])) }
+        }
+        if a.bad is .Some(x) { return stop(t.say(db, ["cli.bad.option", x.clone()])) }
+
+        let ctype = ""
+        for name in ["LC_ALL", "LC_CTYPE", "LANG"] { if ctype.len() == 0 { ctype = env_of(name) } }
+        let upper = std.text.upper(ctype)
+        let term = env_of("TERM")
+        let tty = std.sys.Stdio.is_tty(1)
+        let old = term == "dumb" || term == "linux" || (ctype.len() > 0 && !upper.contains("UTF-8") && !upper.contains("UTF8"))
+        let paint = Paint {
+            color: !a.plain && env_of("NO_COLOR").len() == 0 && term != "dumb" && (tty || env_of("FORCE_COLOR").len() > 0),
+            // Without a UTF-8 locale the frames can't show. A piped C locale is common in CI and reads UTF-8 fine.
+            ascii: a.ascii || (tty && old),
+        }
+        let cols: u64 = try { std.os.term_winsize(1)?.cols.to_u64() } catch { std.os.Errno { .. } => std.num.parse_u64(env_of("COLUMNS")) ?? 80 }
+        let w = std.num.clamp(if cols == 0 { 80 } else { cols }, 30, 100)
+
+        if a.version { return put("hematype $VERSION, index of Blood ${db.version}\n") }
+        if a.help { return put(paint.text(help(db, t))) }
+        let limit: u64 = std.num.parse_u64(a.limit) ?? 0
+        if limit == 0 { return stop(t.word(db, "cli.bad.limit")) }
+
+        let o = Limits { safe: a.safe, pkg: a.pkg.clone() }
+        if a.have is .Some(list) {
+            let have: Vec<str> = []
+            if list != "none" { for s in list.split(",") { if s.trim().len() > 0 { have.push(s.trim()) } } }
+            for s in have {
+                let known = false
+                for k in db.layers.keys_view() { if name_cost(s, k) < INF { known = true } }
+                if !known { return stop(t.say(db, ["cli.bad.service", s.clone()])) }
+            }
+            o.have = .Some(have)
+        }
+        if o.pkg.len() > 0 {
+            let known = false
+            for f in db.items { if f.pkg == o.pkg { known = true; break } }
+            if !known { return stop(t.say(db, ["cli.bad.package", o.pkg.clone()])) }
+        }
+
+        let text = std.text.join(a.words, " ")
+        let both = tty && std.sys.Stdio.is_tty(0)
+        if a.live || (text.trim().len() == 0 && both && !a.json) {
+            if !both { return stop(t.word(db, "cli.bad.terminal")) }
+            let .Some(h) = live(mut db, text, mut o, t, paint) else { return 0 }
+            return put(paint.text(detail(db, h, t, w)))
+        }
+        if text.trim().len() == 0 { return put(paint.text(help(db, t))) }
+
+        let q = try { parse_query(text, mut db.pool)? } catch {
+            Bad { say } => return stop("${t.say(db, say)}${if text.ends_with("-") { " · ${t.word(db, "cli.redirect")}" } else { "" }}"),
+        }
+        if unknown_type(db, q) is .Some(name) {
+            let near = if nearest(db, name) is .Some(n) { " ${t.say(db, ["mean", short(n)])}" } else { "" }
+            return stop("${t.say(db, ["unknown", name.clone()])}$near")
+        }
+        let hits = search(db, q, o)
+        let code = if a.json {
+            let out = std.bytes.Bytes.new()
+            for i in 0..std.num.min(limit, hits.len()) { json_line(db, hits[i], mut out) }
+            put(out)
+        } else { put(paint.text(page(db, q, hits, text, o, limit, t, w))) }
+        if code != 0 { code } else if hits.len() == 0 { 1 } else { 0 }
+    }
+}

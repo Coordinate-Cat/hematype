@@ -1,0 +1,542 @@
+/// How well a query fits a function. Lower costs are better, and `INF` means it doesn't fit.
+/// The costs and their order are those of `site/engine.js`.
+namespace hematype
+
+priv const INF: f64 = 1.0e18
+priv const LIMIT: f64 = 3.2
+
+/// What differs from a perfect match. The types are written out only when a result is shown.
+@derive(Copy, Eq)
+enum Why {
+    None,
+    Borrows { have: u32, want: u32 },
+    StrBytes,
+    WantsVec,
+    Checked { name: u32, of: u32 },
+    Option,
+    Result,
+    FailsNone,
+    FailsErr,
+    Slice,
+    Owned,
+    Bytes,
+    More { n: u64 },
+    Order,
+}
+
+/// The message key of a reason and its values.
+fn Why.say(w: Why, db: Db) -> Vec<str> {
+    match w {
+        .None => [],
+        .Borrows { have, want } => ["why.borrows", db.pool.spell(have), db.pool.spell(want)],
+        .StrBytes => ["why.borrows", "str", "[u8]"],
+        .WantsVec => ["why.wants_vec"],
+        .Checked { name, of } => ["why.checked", last_part(db.pool.name(name)).to_owned(), db.pool.spell(of)],
+        .Option => ["why.option"],
+        .Result => ["why.result"],
+        .FailsNone => ["why.fails", ".None"],
+        .FailsErr => ["why.fails", ".Err"],
+        .Slice => ["why.slice"],
+        .Owned => ["why.owned"],
+        .Bytes => ["why.bytes"],
+        .More { n } => if n == 1 { ["why.one_more"] } else { ["why.more", "$n"] },
+        .Order => ["why.order"],
+    }
+}
+
+priv fn last_part(s: str) -> view str {
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) != '.' { i -= 1 }
+    s[i..s.len()]
+}
+
+/// How a query's name stands to a full name: 0 the same, a little more when only the end or the case agrees.
+priv fn name_cost(q: str, full: str) -> f64 {
+    if q.len() > full.len() { return INF }
+    if q.len() == full.len() {
+        if q == full { return 0.0 }
+        return if std.text.eq_ignore_ascii_case(q, full) { 0.05 } else { INF }
+    }
+    let at = full.len() - q.len()
+    if full.byte(at - 1) != '.' { return INF }
+    let end: view str = full[at..full.len()]
+    if q == end { return 0.02 }
+    if std.text.eq_ignore_ascii_case(q, end) { 0.05 } else { INF }
+}
+
+/// What type variables stand for, the query's and the function's.
+priv const MOST: u64 = 16
+@derive(Copy)
+struct Slots { key: [u32; 16], val: [u32; 16], n: u64 }
+@derive(Copy)
+struct Bound { q: Slots, t: Slots }
+
+fn Slots.new() -> Slots { Slots { key: [0; 16], val: [0; 16], n: 0 } }
+/// The type a name stands for, 0 when it is open.
+fn Slots.at(s: Slots, name: u32) -> u32 {
+    for i in 0..s.n { if s.key[i] == name { return s.val[i] } }
+    0
+}
+fn Slots.set(mut s: Slots, name: u32, t: u32) -> bool {
+    if s.n >= MOST { return false }
+    s.key[s.n] = name
+    s.val[s.n] = t
+    s.n += 1
+    true
+}
+
+/// `T: sql.Row` rules out types that no `impl` covers. Structural markers such as Copy are not listed.
+priv fn allowed(db: Db, f: Item, name: u32, q: u32) -> bool {
+    let n = db.pool.nodes[q.to_u64()]
+    if n.kind == .Any || n.kind == .Gen { return true }
+    for g in f.gen {
+        if g.id != name { continue }
+        for b in g.bounds {
+            let .Some(list) = db.impls.get_view(b) else { continue }
+            let hit = false
+            for h in list {
+                hit = match n.kind {
+                    .Path => name_cost(db.pool.name(q), h) < INF,
+                    .Slice => h == "[]",
+                    .View => h == "view",
+                    .Tuple => h == "()",
+                    _ => false,
+                }
+                if hit { break }
+            }
+            if !hit { return false }
+        }
+        return true
+    }
+    true
+}
+
+/// The same type, up to type variables.
+priv fn same(db: Db, f: Item, q: u32, t: u32, mut b: Bound) -> f64 {
+    let x = db.pool.nodes[q.to_u64()]
+    let y = db.pool.nodes[t.to_u64()]
+    if x.kind == .Any || y.kind == .Any { return 0.05 }
+    if y.kind == .Gen {
+        let have = b.t.at(y.name)
+        if x.kind == .Gen {
+            let mine = b.q.at(x.name)
+            if mine == 0 && have == 0 { return if b.q.set(x.name, t) && b.t.set(y.name, q) { 0.0 } else { INF } }
+            if mine != 0 && have != 0 {
+                let m = db.pool.nodes[mine.to_u64()]
+                let h = db.pool.nodes[have.to_u64()]
+                if m.kind == .Gen && m.name == y.name && h.kind == .Gen && h.name == x.name { return 0.0 }
+            }
+            return INF
+        }
+        if have != 0 { return if equal(db, have, q) { 0.0 } else { INF } }
+        if !allowed(db, f, y.name, q) || !b.t.set(y.name, q) { return INF }
+        return if x.kind == .Path && x.count == 0 { 0.6 } else { 0.8 }
+    }
+    if x.kind == .Gen {
+        let mine = b.q.at(x.name)
+        if mine == 0 { return if b.q.set(x.name, t) { 0.9 } else { INF } }
+        return if equal(db, mine, t) { 0.0 } else { INF }
+    }
+    if x.kind == .View && y.kind != .View { return same(db, f, db.pool.kid(x, 0).node, t, mut b) + 0.2 }
+    if y.kind == .View && x.kind != .View { return same(db, f, q, db.pool.kid(y, 0).node, mut b) + 0.1 }
+    if x.kind != y.kind { return INF }
+    match x.kind {
+        .View | .Dyn | .Slice => same(db, f, db.pool.kid(x, 0).node, db.pool.kid(y, 0).node, mut b),
+        .Array => {
+            let c = same(db, f, db.pool.kid(x, 0).node, db.pool.kid(y, 0).node, mut b)
+            if x.name == y.name || db.pool.name(q) == "_" { c } else { INF }
+        },
+        .Tuple | .Fn => each(db, f, x, y, mut b),
+        _ => {
+            let c = if x.name == y.name { 0.0 } else { name_cost(db.pool.name(q), db.pool.name(t)) }
+            if c >= INF { return INF }
+            if x.count == 0 && y.count > 0 { return c + 0.15 }
+            c + each(db, f, x, y, mut b)
+        },
+    }
+}
+
+priv fn each(db: Db, f: Item, x: Node, y: Node, mut b: Bound) -> f64 {
+    if x.count != y.count { return INF }
+    let c: f64 = 0.0
+    for i in 0..x.count {
+        c += same(db, f, db.pool.kid(x, i).node, db.pool.kid(y, i).node, mut b)
+        if c >= INF { return INF }
+    }
+    c
+}
+
+priv fn equal(db: Db, a: u32, b: u32) -> bool {
+    if a == b { return true }
+    let x = db.pool.nodes[a.to_u64()]
+    let y = db.pool.nodes[b.to_u64()]
+    if x.kind != y.kind { return false }
+    if x.kind == .Any { return true }
+    if x.kind == .Gen { return x.name == y.name }
+    if x.kind == .Path && x.name != y.name {
+        let n = db.pool.name(a)
+        let m = db.pool.name(b)
+        if name_cost(n, m) >= INF && name_cost(m, n) >= INF { return false }
+    }
+    if x.kind == .Array && x.name != y.name { return false }
+    if x.count != y.count { return false }
+    for i in 0..x.count { if !equal(db, db.pool.kid(x, i).node, db.pool.kid(y, i).node) { return false } }
+    true
+}
+
+@derive(Copy)
+struct Took { c: f64, b: Bound, why: Why }
+
+fn Took.offer(mut best: Took, c: f64, b: Bound, why: Why) { if c < best.c { best = Took { c, b, why } } }
+
+priv fn is_path(db: Db, t: u32, name: str) -> bool {
+    db.pool.nodes[t.to_u64()].kind == .Path && db.pool.name(t) == name
+}
+priv fn names(db: Db, q: u32, full: str) -> bool {
+    db.pool.nodes[q.to_u64()].kind == .Path && name_cost(db.pool.name(q), full) < INF
+}
+priv fn is_vec(db: Db, q: u32) -> bool { db.pool.nodes[q.to_u64()].count < 2 && names(db, q, "std.Vec") }
+priv fn is_bytes(db: Db, q: u32) -> bool { db.pool.nodes[q.to_u64()].count == 0 && names(db, q, "std.bytes.Bytes") }
+
+/// A value of type `q` handed to a parameter of type `t`. Reads borrow, so owned buffers fit slices.
+priv fn accepts(db: Db, f: Item, q: u32, t: u32, b: Bound) -> Took {
+    let nb = b
+    let c = same(db, f, q, t, mut nb)
+    let best = Took { c, b: nb, why: .None }
+    if best.c < 0.1 { return best }
+    let p = db.pool
+    let x = p.nodes[q.to_u64()]
+    let y = p.nodes[t.to_u64()]
+    let inner = if y.kind == .View { p.kid(y, 0).node } else { t }
+    let z = p.nodes[inner.to_u64()]
+    if z.kind == .Slice {
+        let of = p.kid(z, 0).node
+        let nb = b
+        if is_vec(db, q) {
+            let c = 0.12 + (if x.count > 0 { same(db, f, p.kid(x, 0).node, of, mut nb) } else { 0.1 })
+            best.offer(c, nb, .Borrows { have: q, want: t })
+        } else if x.kind == .Array {
+            let c = 0.12 + same(db, f, p.kid(x, 0).node, of, mut nb)
+            best.offer(c, nb, .Borrows { have: q, want: t })
+        } else if is_bytes(db, q) {
+            let c = 0.15 + same(db, f, db.u8_type, of, mut nb)
+            best.offer(c, nb, .Borrows { have: q, want: t })
+        } else if is_path(db, q, "str") && is_path(db, of, "u8") {
+            best.offer(0.3, nb, .StrBytes)
+        }
+    }
+    if y.count > 0 && is_path(db, t, "std.Vec") && x.kind == .Slice {
+        let nb = b
+        let c = 0.7 + same(db, f, p.kid(x, 0).node, p.kid(y, 0).node, mut nb)
+        best.offer(c, nb, .WantsVec)
+    }
+    if y.kind == .Path && y.name.to_u64() < db.refined.len() && db.refined[y.name.to_u64()] != 0 {
+        let of = db.refined[y.name.to_u64()]
+        let nb = b
+        let c = same(db, f, q, of, mut nb)
+        best.offer(0.35 + c, nb, .Checked { name: t, of })
+    }
+    best
+}
+
+/// A function that gives `t` (and may fail) where the query asks for `q`.
+priv fn yields(db: Db, f: Item, q: u32, t: u32, b: Bound) -> Took {
+    let nb = b
+    let c = same(db, f, q, t, mut nb)
+    let best = Took { c, b: nb, why: .None }
+    if best.c < 0.1 { return best }
+    let p = db.pool
+    let x = p.nodes[q.to_u64()]
+    let y = p.nodes[t.to_u64()]
+    let opt = is_path(db, t, "std.Option")
+    if y.count > 0 && (opt || is_path(db, t, "std.Result")) {
+        let nb = b
+        let c = 0.3 + same(db, f, q, p.kid(y, 0).node, mut nb)
+        best.offer(c, nb, if opt { .Option } else { .Result })
+    }
+    if x.count > 0 && f.fails.len() > 0 {
+        let none = names(db, q, "std.Option")
+        if none || names(db, q, "std.Result") {
+            let nb = b
+            let c = 0.35 + same(db, f, p.kid(x, 0).node, t, mut nb)
+            best.offer(c, nb, if none { .FailsNone } else { .FailsErr })
+        }
+    }
+    let inner = if y.kind == .View { p.kid(y, 0).node } else { t }
+    let z = p.nodes[inner.to_u64()]
+    let t_vec = y.count > 0 && is_path(db, t, "std.Vec")
+    if z.kind == .Slice && is_vec(db, q) {
+        let nb = b
+        let c = 0.35 + (if x.count > 0 { same(db, f, p.kid(x, 0).node, p.kid(z, 0).node, mut nb) } else { 0.1 })
+        best.offer(c, nb, .Slice)
+    }
+    if x.kind == .Slice && t_vec {
+        let nb = b
+        let c = 0.2 + same(db, f, p.kid(x, 0).node, p.kid(y, 0).node, mut nb)
+        best.offer(c, nb, .Owned)
+    }
+    if t_vec && is_bytes(db, q) && is_path(db, p.kid(y, 0).node, "u8") { best.offer(0.6, b, .Bytes) }
+    best
+}
+
+/// `T`, `view T`, `Option<T>` and the like, where T is still open.
+priv fn loose(db: Db, t: u32, b: Bound) -> bool {
+    let n = db.pool.nodes[t.to_u64()]
+    match n.kind {
+        .Gen => b.t.at(n.name) == 0,
+        .View => loose(db, db.pool.kid(n, 0).node, b),
+        .Path => n.count > 0 && (is_path(db, t, "std.Option") || is_path(db, t, "std.Result")) && loose(db, db.pool.kid(n, 0).node, b),
+        _ => false,
+    }
+}
+
+struct Best { c: f64, why: Vec<Why>, map: Vec<u64> }
+
+/// The search for the cheapest way to give the query's arguments to the function's parameters.
+struct Fit { used: Vec<bool>, map: Vec<u64>, why: Vec<Why>, best: Option<Best> }
+
+fn Fit.beats(s: Fit, c: f64) -> bool {
+    if c > LIMIT { return false }
+    if s.best is .Some(b) { c < b.c } else { true }
+}
+
+fn Fit.place(mut s: Fit, db: Db, f: Item, q: Query, args: [Kid], i: u64, c: f64, b: Bound, last: Option<u64>) {
+    if !s.beats(c) { return }
+    if i == args.len() { s.finish(db, f, q, args, c, b); return }
+    for j in 0..f.params.len() {
+        if s.used[j] { continue }
+        let p = f.params[j].kid
+        let a = args[i]
+        if a.mode != .Read && a.mode != p.mode { continue }
+        let mode = if a.mode == .Read && p.mode == .Mut { 0.25 } else { 0.0 }
+        let r = accepts(db, f, a.node, p.node, b)
+        if r.c >= INF { continue }
+        s.used[j] = true
+        s.map[i] = j
+        let kept = s.why.len()
+        let swapped = if last is .Some(l) { j < l } else { false }
+        if r.why != .None { s.why.push(r.why) }
+        if swapped && !s.why.contains(Why.Order) { s.why.push(.Order) }
+        let far = if last is .Some(l) { std.num.max(l, j) } else { j }
+        s.place(db, f, q, args, i + 1, c + r.c + mode + (if swapped { 0.3 } else { 0.0 }), r.b, .Some(far))
+        s.why.truncate(kept)
+        s.used[j] = false
+    }
+}
+
+fn Fit.finish(mut s: Fit, db: Db, f: Item, q: Query, args: [Kid], cost: f64, b: Bound) {
+    let c = cost
+    let ret_any = if q.ret is .Some(r) { db.pool.nodes[r.to_u64()].kind == .Any } else { true }
+    // `Pair -> _` asks what handles a Pair. Functions that take any T say nothing about that.
+    if ret_any && args.len() > 0 {
+        let vague = true
+        for i in 0..args.len() {
+            if db.pool.nodes[args[i].node.to_u64()].kind == .Gen || db.pool.nodes[f.params[s.map[i]].kid.node.to_u64()].kind != .Gen { vague = false }
+        }
+        if vague { return }
+    }
+    let y_why: Why = .None
+    if q.ret is .Some(want) {
+        let gives = if f.ret != 0 { f.ret } else { db.unit_type }
+        // A type variable that no argument fixes could be anything, which says little.
+        let open = loose(db, gives, b)
+        if open && q.args.is_none() { return }
+        let y = yields(db, f, want, gives, b)
+        if y.c >= INF { return }
+        c += y.c + (if open { 1.2 } else { 0.0 })
+        y_why = y.why
+    }
+    let extra: u64 = 0
+    let optional: u64 = 0
+    for i in 0..f.params.len() {
+        if !s.used[i] { if f.params[i].default is .Some(_) { optional += 1 } else { extra += 1 } }
+    }
+    let per = if q.args.is_some() { 0.8 } else { 0.12 }
+    c += extra.to_f64() * per + optional.to_f64() * 0.08
+    if !s.beats(c) { return }
+    let why = s.why.clone()
+    if y_why != .None { why.push(y_why) }
+    if q.args.is_some() && extra > 0 { why.push(.More { n: extra }) }
+    s.best = .Some(Best { c, why, map: s.map.clone() })
+}
+
+priv fn fit(db: Db, q: Query, f: Item) -> Option<Best> {
+    let none: Vec<Kid> = []
+    let args: Vec<Kid> = q.args.clone() ?? none
+    if args.len() > f.params.len() { return .None }
+    let s = Fit { used: Vec.filled<bool>(f.params.len(), false), map: Vec.filled<u64>(args.len(), 0), why: [], best: .None }
+    s.place(db, f, q, args, 0, 0.0, Bound { q: Slots.new(), t: Slots.new() }, .None)
+    let Fit { best, .. } = move s
+    best
+}
+
+// ---------- Names ----------
+
+priv fn has_part(s: str, part: str, sep: u8) -> bool {
+    let from: u64 = 0
+    for i in 0..=s.len() {
+        if i == s.len() || s.byte(i) == sep {
+            if s[from..i] == part { return true }
+            from = i + 1
+        }
+    }
+    false
+}
+
+/// Whether the word characters of `w` stand in `doc` as a word of their own.
+priv fn whole_word(doc: str, w: str) -> bool {
+    let core = ""
+    for i in 0..w.len() { if is_word(w.byte(i)) { core.push_byte(w.byte(i)) } }
+    if core.len() == 0 { return true }
+    let from: u64 = 0
+    while true {
+        let at = try { doc.find_from(core, from)? } catch { std.NotFound { .. } => return false }
+        let end = at + core.len()
+        if (at == 0 || !is_word(doc.byte(at - 1))) && (end == doc.len() || !is_word(doc.byte(end))) { return true }
+        from = at + 1
+    }
+    false
+}
+
+/// Lower is better; `None` when some word is not there.
+priv fn word_fit(words: [str], f: Item) -> Option<f64> {
+    let c: f64 = 0.0
+    let tail = last_part(f.lower)
+    for w in words {
+        let k: f64 = 0.0
+        if w == f.lower { k = 0.0 }
+        else if w == tail { k = 0.1 }
+        else if f.lower.len() > w.len() && f.lower.ends_with(w) && f.lower.byte(f.lower.len() - w.len() - 1) == '.' { k = 0.1 }
+        else if tail.starts_with(w) { k = 0.5 + std.num.min(0.4, (tail.len() - w.len()).to_f64() * 0.03) }
+        else if has_part(tail, w, '_') { k = 0.6 }
+        else if has_part(f.lower, w, '.') { k = 0.9 }
+        else if w.len() > 2 && tail.contains(w) { k = 1.1 }
+        else if w.len() > 2 && f.lower.contains(w) { k = 1.4 }
+        else if w.len() > 2 && f.doc_lower.contains(w) { k = if whole_word(f.doc_lower, w) { 1.7 } else { 2.1 } }
+        else { return .None }
+        c += k
+    }
+    .Some(c / words.len().to_f64())
+}
+
+// ---------- Search ----------
+
+/// What limits a search besides the query itself.
+struct Limits { have: Option<Vec<str>> = .None, safe: bool = false, pkg: str = "" }
+
+struct Hit { item: u64, cost: f64, fit: f64, why: Vec<Why>, map: Vec<u64>, typed: bool, ret: bool }
+
+/// True when `have` (short or full names) covers every service in `list`.
+priv fn covers(have: [str], list: [str]) -> bool {
+    for x in list {
+        let hit = false
+        for h in have { if name_cost(h, x) < INF { hit = true; break } }
+        if !hit { return false }
+    }
+    true
+}
+
+priv fn search(db: Db, q: Query, o: Limits) -> Vec<Hit> {
+    let typed = q.typed()
+    let none: Vec<str> = []
+    let have: Option<Vec<str>> = if q.needs.is_some() { q.needs.clone() } else { o.have.clone() }
+    let errs: Option<Vec<str>> = if o.safe { .Some(none) } else { q.fails.clone() }
+    let only_needs = !typed && q.words.len() == 0 && (if q.needs is .Some(n) { n.len() > 0 } else { false })
+    let words = [std.text.lower(w) for w in q.words]
+    let out: Vec<Hit> = []
+    for i in 0..db.items.len() {
+        let f: view Item = db.items[i]
+        if o.pkg.len() > 0 && f.pkg != o.pkg { continue }
+        if have is .Some(h) && !covers(h, f.needs) { continue }
+        if only_needs && f.needs.len() == 0 { continue }
+        if errs is .Some(e) && !covers(e, f.errors) { continue }
+        if q.none {
+            let takes = false
+            for p in f.params { if p.default is .None { takes = true } }
+            if takes { continue }
+        }
+        let c: f64 = 0.0
+        let why: Vec<Why> = []
+        let map: Vec<u64> = []
+        if typed {
+            let .Some(best) = fit(db, q, f) else { continue }
+            c = best.c
+            why = best.why.clone()
+            map = best.map.clone()
+            if words.len() > 0 {
+                match word_fit(words, f) {
+                    .Some(w) => { c += w * (if q.soft { 0.2 } else { 0.8 }) },
+                    .None => { if !q.soft { continue }; c += 0.6 },
+                }
+            }
+        } else if words.len() > 0 {
+            let .Some(w) = word_fit(words, f) else { continue }
+            c = w
+        }
+        let fit_cost = c
+        // Among equal fits: what the language's own code uses most, std first, and services that were asked for.
+        c += f.weight
+        if have is .Some(h) && h.len() > 0 && f.needs.len() == 0 { c += 0.5 }
+        if errs is .Some(e) && e.len() > 0 && f.fails.len() == 0 { c += 0.5 }
+        out.push(Hit { item: i, cost: c, fit: fit_cost, why, map, typed, ret: q.ret.is_some() && f.ret != 0 })
+    }
+    out.sort_by { (a: Hit, b: Hit) -> Ordering =>
+        if a.cost < b.cost { return .Less }
+        if a.cost > b.cost { return .Greater }
+        let x: view str = db.items[a.item].name
+        let y: view str = db.items[b.item].name
+        if x.len() != y.len() { return x.len().cmp(y.len()) }
+        x.cmp(y)
+    }
+    out
+}
+
+/// The first type a query names that no known type ends with.
+priv fn unknown_type(db: Db, q: Query) -> Option<str> {
+    if q.args is .Some(args) { for a in args { if unknown_in(db, a.node) is .Some(n) { return .Some(n.clone()) } } }
+    if q.ret is .Some(r) { return unknown_in(db, r) }
+    .None
+}
+
+priv const SCALARS: [str; 17] = ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f16", "f32", "f64", "bool", "str", "Never", "never"]
+
+priv fn unknown_in(db: Db, t: u32) -> Option<str> {
+    let n = db.pool.nodes[t.to_u64()]
+    for i in 0..n.count { if unknown_in(db, db.pool.kid(n, i).node) is .Some(x) { return .Some(x.clone()) } }
+    if n.kind != .Path { return .None }
+    let name = db.pool.name(t)
+    for s in SCALARS { if s == name { return .None } }
+    for full in db.types { if name_cost(name, full) < INF { return .None } }
+    .Some(name.to_owned())
+}
+
+/// The known type whose name is closest, for "did you mean".
+priv fn nearest(db: Db, name: str) -> Option<str> {
+    let a = std.text.lower(last_part(name))
+    let best: Option<u64> = .None
+    let least: u64 = 3
+    for i in 0..db.types.len() {
+        let b = std.text.lower(last_part(db.types[i]))
+        if (if a.len() > b.len() { a.len() - b.len() } else { b.len() - a.len() }) >= least { continue }
+        let d = distance(a, b)
+        let shorter = if best is .Some(j) { db.types[i].len() < db.types[j].len() } else { false }
+        if d < least || (d == least && shorter) { least = d; best = .Some(i) }
+    }
+    if best is .Some(i) { .Some(db.types[i].clone()) } else { .None }
+}
+
+priv fn distance(a: str, b: str) -> u64 {
+    let row: Vec<u64> = []
+    for j in 0..=b.len() { row.push(j) }
+    for i in 0..a.len() {
+        let corner = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            let swap = corner + (if a.byte(i) == b.byte(j) { 0 } else { 1 })
+            row[j + 1] = std.num.min(std.num.min(up, row[j]) + 1, swap)
+            corner = up
+        }
+    }
+    row[b.len()]
+}

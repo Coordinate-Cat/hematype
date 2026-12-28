@@ -1,0 +1,290 @@
+/// Search as you type: the query on top, results on the left, the chosen function on the right, or below
+/// it in a narrow window.
+namespace hematype
+
+struct State {
+    text: str, at: u64, pick: u64 = 0, top: u64 = 0, scroll: u64 = 0, message: str = "", asked: str = "",
+    hits: Vec<Hit> = [], q: Query = Query {}, unknown: bool = false, copy: str = "",
+}
+
+@derive(Copy, Eq)
+enum Next { Stay, Quit, Print }
+
+priv fn ink_style(ink: Ink, color: bool) -> terminal.Style {
+    let none = terminal.Color.Default
+    let (idx, attr): (Option<u8>, terminal.Attr) = match ink {
+        .Plain => (.None, terminal.ATTR_NONE),
+        .Space | .Dim => (.None, terminal.ATTR_DIM),
+        .Name => (.None, terminal.ATTR_BOLD),
+        .Hit => (.Some(3), terminal.ATTR_NONE),
+        .Flow => (.Some(3), terminal.ATTR_BOLD),
+        .Line | .Logo => (.Some(1), terminal.ATTR_NONE),
+        .Key => (.Some(5), terminal.ATTR_NONE),
+        .Service => (.Some(6), terminal.ATTR_NONE),
+        .Error => (.Some(9), terminal.ATTR_NONE),
+    }
+    let fg = if idx is .Some(i) && color { terminal.ansi(i) } else { none }
+    terminal.style_full(fg, none, attr)
+}
+
+fn State.run(mut s: State, mut db: Db, o: Limits, t: Tongue) {
+    s.copy = ""
+    let q = try { parse_query(s.text, mut db.pool)? } catch {
+        // Half-typed text keeps the last complete results on screen.
+        Bad { say } => { s.message = t.say(db, say); return },
+    }
+    s.asked = s.text.clone()
+    s.pick = 0
+    s.top = 0
+    s.scroll = 0
+    if unknown_type(db, q) is .Some(name) {
+        s.hits = []
+        s.unknown = true
+        s.message = t.say(db, ["unknown", name.clone()])
+        if nearest(db, name) is .Some(n) { s.message.push(" "); s.message.push(t.say(db, ["mean", short(n)])) }
+    } else {
+        s.hits = search(db, q, o)
+        s.unknown = false
+        s.message = count(db, s.hits.len(), s.text, t)
+    }
+    s.q = move q
+}
+
+/// A frame's edge with a title in it: `├─ title ──── note ─┤`, and a joint at `tee` where a column meets it.
+priv fn edge(a: str, title: str, note: str, b: str, w: u64, tee: u64, joint: str) -> Row {
+    let room = less(w, 3)
+    let head = if title.len() > 0 { cut(" $title ", room) } else { "" }
+    let tail = if note.len() > 0 && cells(head) + cells(note) + 2 <= room { " $note " } else { "" }
+    let r = Row.of(.Line, "$a─")
+    r.add(.Name, head)
+    let from = 2 + cells(head)
+    let n = less(w, from + cells(tail) + 1)
+    if tee >= from && tee < from + n { r.add(.Line, "${times("─", tee - from)}$joint${times("─", from + n - tee - 1)}") }
+    else { r.add(.Line, times("─", n)) }
+    r.add(.Dim, tail)
+    r.add(.Line, b)
+    r
+}
+
+struct Frame { rows: Vec<Row>, cursor: u64 }
+
+fn State.frame(mut s: State, db: Db, o: Limits, t: Tongue, w: u64, height: u64) -> Frame {
+    let inner = w - 2
+    let wide = w >= 100
+    let rows: Vec<Row> = [edge("┌", "Hematype", "Blood ${db.version}", "┐", w, 0, "")]
+    // Keep the cursor in view when the query is longer than the line.
+    let from: u64 = 0
+    while cells(s.text[from..s.at]) + 5 > inner { from = next_char(s.text, from) }
+    let line = Row.of(.Line, "│")
+    line.add(.Flow, " › ")
+    line.join(Row.of(.Name, s.text[from..s.text.len()].clone()).fit(inner - 3))
+    line.add(.Line, "│")
+    rows.push(line)
+    let cursor = 4 + cells(s.text[from..s.at])
+
+    let body = height - 4
+    let left = if wide { inner * 46 / 100 } else { inner }
+    let right = if wide { inner - left - 1 } else { inner }
+    let list_h = if wide { body } else { std.num.max(4, less(body, 1) * 2 / 5) }
+    let side_h = if wide { body } else { less(body, list_h + 1) }
+    let per = std.num.max(1, list_h / 2)
+    if s.pick < s.top { s.top = s.pick }
+    if s.pick >= s.top + per { s.top = s.pick + 1 - per }
+    let notes: Vec<str> = []
+    if o.safe { notes.push(t.word(db, "cli.safe")) }
+    if o.have is .Some(h) { notes.push(if h.len() == 0 { t.word(db, "cli.none") } else { std.text.join(h, ", ") }) }
+    if o.pkg.len() > 0 { notes.push(o.pkg.clone()) }
+    rows.push(edge("├", s.message, std.text.join(notes, " · "), "┤", w, if wide { left + 1 } else { 0 }, "┬"))
+
+    let list: Vec<Row> = []
+    for i in s.top..std.num.min(s.hits.len(), s.top + per) {
+        let (a, b) = item(db, s.hits[i], t, left - 4)
+        let on = i == s.pick
+        list.push(Row.of(.Flow, if on { " ► " } else { "   " }).with(a))
+        list.push(Row.of(.Flow, if on { " ┃ " } else { "   " }).with(b))
+    }
+    if s.hits.len() == 0 && !s.unknown { for r in nothing(db, s.q, o, t, left - 2) { list.push(Row.of(.Plain, " ").with(r)) } }
+
+    let side: Vec<Row> = []
+    if s.asked.trim().len() == 0 {
+        side = logo(db, t, right - 2)
+        side.push(Row.new())
+        for x in ["str, str -> Vec<str>", "mut Vec<T>, T", "-> std.sys.SocketAddr", "str -> str needs {Fs}", "parse date"] {
+            let r = Row.of(.Dim, "  ${t.word(db, "cli.try")}  ")
+            r.add(.Hit, x)
+            side.push(r)
+        }
+    } else if s.hits.len() > 0 { side = detail(db, s.hits[s.pick], t, right - 2) }
+    s.scroll = std.num.min(s.scroll, less(side.len(), side_h))
+    let more = side.len() > side_h
+
+    let wall = Row.of(.Line, "│")
+    let end = Row.of(.Line, " │")
+    if wide {
+        for i in 0..body {
+            let r = wall.with(cell(list, i, left)).with(wall)
+            r.add(.Plain, " ")
+            rows.push(r.with(cell(side, s.scroll + i, right - 2)).with(end))
+        }
+    } else {
+        for i in 0..list_h { rows.push(wall.with(cell(list, i, inner)).with(wall)) }
+        rows.push(edge("├", "", "", "┤", w, 0, ""))
+        for i in 0..side_h {
+            let r = wall.clone()
+            r.add(.Plain, " ")
+            rows.push(r.with(cell(side, s.scroll + i, inner - 2)).with(end))
+        }
+    }
+    let keys = [
+        "Esc ${t.word(db, "cli.key.quit")}", "↑↓ ${t.word(db, "cli.key.choose")}", "Enter ${t.word(db, "cli.key.print")}",
+        "^Y ${t.word(db, "cli.key.copy")}", "^F ${t.word(db, "cli.key.fail")}", "^N ${t.word(db, "cli.key.services")}",
+    ]
+    let foot = if more { "PgDn ${t.word(db, "cli.key.more")}" } else { "" }
+    for k in keys {
+        let longer = if foot.len() > 0 { "$foot · $k" } else { k.clone() }
+        if cells(longer) + 5 <= w { foot = longer }
+    }
+    rows.push(edge("└", foot, "", "┘", w, if wide { left + 1 } else { 0 }, "┴"))
+    Frame { rows, cursor }
+}
+
+priv fn next_char(s: str, i: u64) -> u64 {
+    let j = i + 1
+    while j < s.len() && !s.is_char_boundary(j) { j += 1 }
+    std.num.min(j, s.len())
+}
+priv fn prev_char(s: str, i: u64) -> u64 {
+    if i == 0 { return 0 }
+    let j = i - 1
+    while j > 0 && !s.is_char_boundary(j) { j -= 1 }
+    j
+}
+
+/// Line `i` of a pane that is `w` cells wide.
+priv fn cell(list: Vec<Row>, i: u64, w: u64) -> Row { if i < list.len() { list[i].fit(w) } else { Row.of(.Plain, spaces(w)) } }
+
+/// Replaces `from..to` of the query and puts the cursor after what was put in.
+fn State.edit(mut s: State, from: u64, to: u64, put: str) {
+    let text = "${s.text[0..from]}$put${s.text[to..s.text.len()]}"
+    s.text = text
+    s.at = from + put.len()
+}
+
+/// Handles one key. `true` in the second place means that the search has to run again.
+fn State.key(mut s: State, mut o: Limits, code: u32, mods: u8, db: Db, t: Tongue) -> (Next, bool) {
+    if (mods & terminal.MOD_CTRL) != 0 {
+        match code {
+            'c' => return (.Quit, false),
+            'd' => { if s.text.len() == 0 { return (.Quit, false) } },
+            'a' => { s.at = 0 },
+            'e' => { s.at = s.text.len() },
+            'u' => { s.edit(0, s.at, ""); return (.Stay, true) },
+            'w' => {
+                let i = s.at
+                while i > 0 && space_at(s.text, prev_char(s.text, i)) > 0 { i = prev_char(s.text, i) }
+                while i > 0 && space_at(s.text, prev_char(s.text, i)) == 0 { i = prev_char(s.text, i) }
+                s.edit(i, s.at, "")
+                return (.Stay, true)
+            },
+            'f' => { o.safe = !o.safe; return (.Stay, true) },
+            'n' => { o.have = if o.have.is_some() { .None } else { .Some([]) }; return (.Stay, true) },
+            'y' => {
+                if s.pick < s.hits.len() {
+                    s.copy = db.items[s.hits[s.pick].item].call()
+                    s.message = "${t.word(db, "cli.copied")}: ${s.copy}"
+                }
+            },
+            _ => {},
+        }
+        return (.Stay, false)
+    }
+    if (mods & (terminal.MOD_ALT | terminal.MOD_META | terminal.MOD_SUPER)) != 0 { return (.Stay, false) }
+    if code == terminal.KEY_ESCAPE { return (.Quit, false) }
+    if code == terminal.KEY_ENTER { return (if s.pick < s.hits.len() && s.asked.trim().len() > 0 { .Print } else { .Stay }, false) }
+    if code == terminal.KEY_UP { s.pick = less(s.pick, 1); s.scroll = 0 }
+    else if code == terminal.KEY_DOWN { s.pick = std.num.min(s.pick + 1, less(s.hits.len(), 1)); s.scroll = 0 }
+    else if code == terminal.KEY_PAGE_DOWN { s.scroll += 5 }
+    else if code == terminal.KEY_PAGE_UP { s.scroll = less(s.scroll, 5) }
+    else if code == terminal.KEY_LEFT { s.at = prev_char(s.text, s.at) }
+    else if code == terminal.KEY_RIGHT { s.at = next_char(s.text, s.at) }
+    else if code == terminal.KEY_HOME { s.at = 0 }
+    else if code == terminal.KEY_END { s.at = s.text.len() }
+    else if code == terminal.KEY_BACKSPACE { let i = prev_char(s.text, s.at); s.edit(i, s.at, ""); return (.Stay, true) }
+    else if code == terminal.KEY_DELETE { let i = next_char(s.text, s.at); let at = s.at; s.edit(at, i, ""); return (.Stay, true) }
+    else if code >= 32 && code != 127 && (code < 0xE000 || code > 0xF8FF) {
+        let c = ""
+        if std.text.Char.check(code) is .Some(ch) { c.push_char(ch) }
+        let at = s.at
+        s.edit(at, at, c)
+        return (.Stay, true)
+    }
+    (.Stay, false)
+}
+
+priv fn draw(mut g: terminal.Grid, f: Frame, paint: Paint) {
+    terminal.clear(mut g)
+    for y in 0..std.num.min(f.rows.len(), g.rows) {
+        let x: u64 = 0
+        for s in f.rows[y].segs {
+            if x >= g.cols { break }
+            let text = if paint.ascii { ascii(s.text) } else { s.text.clone() }
+            let _ = terminal.put_str_clipped(mut g, x, y, g.cols - x, text, ink_style(s.ink, paint.color))
+            x += cells(text)
+        }
+    }
+    terminal.set_cursor(mut g, std.num.min(f.cursor, g.cols - 1), 1, true)
+}
+
+/// Runs until a key ends it. The result is the function to print, `None` after Esc.
+priv fn live(mut db: Db, text: str, mut o: Limits, t: Tongue, paint: Paint) -> Option<Hit>
+    needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env }
+{
+    let h = terminal.Host.open_options(terminal.HostOptions { mouse: false })
+    if !h.is_tty() { let _ = terminal.Host.close(move h); return .None }
+    let size = h.size()
+    let caps = terminal.caps_from_env()
+    let mux = caps.mux
+    let u = terminal.Screen.from_caps(caps, .Dark, size.ws_col, size.ws_row)
+    let s = State { text: text.clone(), at: text.len() }
+    s.run(mut db, o, t)
+    let buf: Vec<u8> = Vec.filled<u8>(4096, 0)
+    let rev: u64 = 0
+    let next: Next = .Stay
+    while next == .Stay {
+        rev += 1
+        // Below this there is no room for the frame.
+        if u.grid.cols >= 24 && u.grid.rows >= 10 {
+            draw(mut u.grid, s.frame(db, o, t, u.grid.cols, u.grid.rows), paint)
+        } else { terminal.clear(mut u.grid) }
+        let bytes = u.present(rev)
+        if !h.show(mut u, bytes) { break }
+        if s.copy.len() > 0 {
+            let seq = terminal.clip_seq_for(s.copy, mux)
+            let _ = h.write(seq)
+            s.copy = ""
+        }
+        let got = h.read(u.wait_deadline(0), mut buf.view_of_mut())
+        if got < 0 { break }
+        u.keys_from_host(h)
+        let ev = u.read_event(buf.view_of()[0..got.to_u64()])
+        let again = false
+        while !(ev is .None) {
+            if ev is .Key { code, mods, kind, .. } && kind != terminal.KEY_RELEASE {
+                let (n, search) = s.key(mut o, code, mods, db, t)
+                if n != .Stay { next = n; break }
+                again = again || search
+            } else if ev is .Paste { span } {
+                let from = span.off.to_u64()
+                let pasted = try { std.bytes.to_str(u.rx.view_of()[from..from + span.len.to_u64()])? } catch { std.Malformed { .. } => "" }
+                let one = terminal.sanitize(pasted.replace("\r", " ").replace("\n", " "))
+                let at = s.at
+                s.edit(at, at, one)
+                again = true
+            }
+            ev = u.read_event(b"")
+        }
+        if again { s.run(mut db, o, t) }
+    }
+    let _ = terminal.Host.close(move h)
+    if next == .Print { .Some(s.hits[s.pick].clone()) } else { .None }
+}

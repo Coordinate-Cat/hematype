@@ -1,0 +1,245 @@
+/// What the user typed: `split: str, str -> Vec<str> needs {Fs} fails {}`, a pasted declaration, or plain words.
+namespace hematype
+
+struct Query {
+    words: Vec<str> = [],
+    args: Option<Vec<Kid>> = .None,
+    ret: Option<u32> = .None,
+    needs: Option<Vec<str>> = .None,
+    fails: Option<Vec<str>> = .None,
+    /// Written as `() -> T`: takes nothing.
+    none: bool = false,
+    /// Pasted from code, so its name is only a hint.
+    soft: bool = false,
+}
+
+fn Query.typed(q: Query) -> bool { q.args.is_some() || q.ret.is_some() }
+
+priv fn skip_space(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() {
+        let gap = space_at(s, i)
+        if gap == 0 { break }
+        i += gap
+    }
+    i
+}
+
+priv fn words_of(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = skip_space(s, 0)
+    while i < s.len() {
+        let j = i
+        while j < s.len() && space_at(s, j) == 0 { j += 1 }
+        out.push(s[i..j].clone())
+        i = skip_space(s, j)
+    }
+    out
+}
+
+/// Takes `word { A, B }` or `word A` out of `src`.
+priv fn clause(mut src: str, word: str) -> Option<Vec<str>> {
+    let from: u64 = 0
+    while true {
+        let at = try { src.find_from(word, from)? } catch { std.NotFound { .. } => return .None }
+        from = at + 1
+        while from < src.len() && !src.is_char_boundary(from) { from += 1 }
+        let start = at
+        if at > 0 {
+            // The space before it goes too.
+            let k = at - 1
+            while k > 0 && !src.is_char_boundary(k) { k -= 1 }
+            if space_at(src, k) == 0 { continue }
+            start = k
+        }
+        let i = skip_space(src, at + word.len())
+        if i >= src.len() { continue }
+        let end = i
+        let inner = ""
+        if src.byte(i) == '{' {
+            end = i + 1
+            while end < src.len() && src.byte(end) != '}' { end += 1 }
+            inner.push(src[i + 1..end])
+            if end < src.len() { end += 1 }
+        } else {
+            while end < src.len() && (is_word(src.byte(end)) || src.byte(end) == '.') { end += 1 }
+            if end == i { continue }
+            inner.push(src[i..end])
+        }
+        let rest = "${src[0..start]} ${src[end..src.len()]}"
+        src = rest.trim()
+        let out: Vec<str> = []
+        for part in inner.split(",") {
+            let x = part.trim()
+            if x.len() > 0 { out.push(x) }
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+/// Whether `s` starts as `fn name<..>(`.
+priv fn is_declaration(s: str) -> bool {
+    if !s.starts_with("fn ") { return false }
+    let i = skip_space(s, 3)
+    let from = i
+    while i < s.len() && (is_word(s.byte(i)) || s.byte(i) == '.' || s.byte(i) == '#') { i += 1 }
+    if i == from { return false }
+    i = skip_space(s, i)
+    if i < s.len() && s.byte(i) == '<' {
+        while i < s.len() && s.byte(i) != '(' { i += 1 }
+        return i < s.len()
+    }
+    i < s.len() && s.byte(i) == '('
+}
+
+/// `fn name<T: X>(mut p: T, q: u64 = 1) -> R needs { S } fails { E }`, up to its body.
+priv fn declaration(src: str, mut p: Pool) -> Query fails { Bad } {
+    let r = Reader.new(src, false)
+    let q = Query { soft: true }
+    r.want("fn")?
+    let name = r.path()?
+    q.words.push(last_part(name).to_owned())
+    let gen: Vec<str> = []
+    if r.eat("<") {
+        while r.more() && !r.is(">") {
+            let _ = r.eat("const")
+            gen.push(r.take())
+            if r.eat(":") {
+                let depth: i64 = 0
+                while r.more() && !(depth == 0 && (r.is(",") || r.is(">"))) {
+                    if r.is("<") { depth += 1 }
+                    if r.is(">") { depth -= 1 }
+                    r.i += 1
+                }
+            }
+            if !r.eat(",") { break }
+        }
+        r.want(">")?
+    }
+    r.want("(")?
+    let args: Vec<Kid> = []
+    while r.more() && !r.is(")") {
+        while r.is("..") || r.is(".") { r.i += 1 }
+        let mode: Mode = .Read
+        if (r.is("mut") || r.is("move")) && r.peek(1) != ":" {
+            mode = if r.is("mut") { .Mut } else { .Move }
+            r.i += 1
+        }
+        r.i += 1
+        r.want(":")?
+        args.push(Kid { node: r.type_of(mut p, true)?, mode })
+        if r.eat("from") { if r.is("{") { r.braces()? } else { let _ = r.path()? } }
+        if r.eat("=") { r.skip([",", ")"]) }
+        if !r.eat(",") { break }
+    }
+    r.want(")")?
+    let ret = if r.eat("->") { r.type_of(mut p, true)? } else { p.unit() }
+    while r.more() && !r.is("{") && !r.is(";") {
+        if r.eat("needs") {
+            let list = r.list()?
+            if list.len() > 0 { q.needs = .Some(list) }
+        } else if r.eat("fails") {
+            let list: Vec<str> = if r.is("{") { r.list()? } else { Vec.filled<str>(1, r.path()?) }
+            if list.len() > 0 { q.fails = .Some(list) }
+        } else if r.eat("from") {
+            if r.is("{") { r.braces()? } else { let _ = r.path()? }
+        } else if r.eat("requires") || r.eat("ensures") || r.eat("where") {
+            r.skip(["requires", "ensures", "where", "needs", "fails", "from"])
+        } else { fail r.unexpected() }
+    }
+    let names: Option<Vec<str>> = .Some(gen)
+    for a in args { p.bind(a.node, names, false) }
+    p.bind(ret, names, false)
+    q.args = .Some(args)
+    q.ret = .Some(ret)
+    q
+}
+
+/// True when the parenthesis that opens the query closes right before its own `->`, or ends it.
+priv fn whole_parens(r: Reader) -> bool {
+    if r.i != 0 { return false }
+    let depth: i64 = 0
+    let i: u64 = 0
+    while true {
+        if i >= r.t.len() { return false }
+        let s = r.peek(i)
+        if s == "(" { depth += 1 }
+        if s == ")" { depth -= 1 }
+        i += 1
+        if depth == 0 { break }
+    }
+    if i >= r.t.len() { return true }
+    if r.peek(i) != "->" { return false }
+    // `(A) -> B, C -> D` starts with a closure argument, not with the argument list.
+    let inner: i64 = 0
+    for j in i..r.t.len() {
+        let s = r.peek(j)
+        if one_of(s, "([<{") { inner += 1 }
+        else if one_of(s, ")]>}") { inner -= 1 }
+        else if inner == 0 && s == "," { return false }
+    }
+    true
+}
+
+priv fn parse_query(text: str, mut p: Pool) -> Query fails { Bad } {
+    let q = Query {}
+    let src = text.trim()
+    if src.len() == 0 { return q }
+    // `pub fn` and `fn` with any spacing
+    let i: u64 = 0
+    if src.starts_with("pub") && src.len() > 3 && space_at(src, 3) > 0 { i = skip_space(src, 3) }
+    if src[i..src.len()].starts_with("fn") && src.len() > i + 2 && space_at(src, i + 2) > 0 {
+        src = "fn ${src[skip_space(src, i + 2)..src.len()]}"
+    }
+    if is_declaration(src) {
+        let s = src.trim()
+        if s.ends_with("{") || s.ends_with(";") { s = s[0..s.len() - 1].clone() }
+        return declaration(s, mut p)?
+    }
+    q.needs = clause(mut src, "needs")
+    q.fails = clause(mut src, "fails")
+    if src.len() == 0 { return q }
+
+    let colon: u64 = 0
+    while colon < src.len() && (is_word(src.byte(colon)) || src.byte(colon) == '.' || space_at(src, colon) > 0) { colon += std.num.max(space_at(src, colon), 1) }
+    let sig = src.clone()
+    if colon < src.len() && src.byte(colon) == ':' && !(colon + 1 < src.len() && src.byte(colon + 1) == ':') {
+        q.words = words_of(src[0..colon])
+        sig = src[colon + 1..src.len()].trim()
+    } else {
+        let sign = src.contains("->")
+        for c in ["<", ">", "[", "]", "(", ")", "|"] { if src.contains(c) { sign = true } }
+        if !sign { q.words = words_of(src); return q }
+    }
+    if sig.len() == 0 { return q }
+
+    let r = Reader.new(sig, true)
+    if !r.is("->") {
+        let args: Vec<Kid> = []
+        if r.is("(") && r.peek(1) == ")" {
+            r.i += 2
+            q.none = true
+        } else {
+            while r.more() && !r.is("->") {
+                if r.is("(") && whole_parens(r) {
+                    let inside = r.parens(mut p)?
+                    for k in inside.kids { args.push(k) }
+                } else { args.push(r.moded(mut p, false)?) }
+                if !r.eat(",") { break }
+            }
+        }
+        for a in args { p.bind(a.node, .None, true) }
+        q.args = .Some(args)
+    }
+    if r.eat("->") {
+        r.top = false
+        if r.more() {
+            let ret = r.type_of(mut p, true)?
+            p.bind(ret, .None, true)
+            q.ret = .Some(ret)
+        }
+    }
+    if r.more() { fail r.unexpected() }
+    q
+}

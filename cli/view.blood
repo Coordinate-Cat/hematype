@@ -1,0 +1,176 @@
+/// The parts of the screen: a function in full, a line of a list, and what to say when nothing fits.
+namespace hematype
+
+/// Docs come from other people's source, so nothing in them may reach the terminal as a control code.
+priv fn clean(s: str) -> str { terminal.sanitize(s.replace("[[", "").replace("]]", "")) }
+
+/// A doc comment, with what it puts in backticks in bold.
+priv fn prose(s: str, w: u64) -> Vec<Row> {
+    let row = Row.new()
+    let parts = clean(s).split("`")
+    for i in 0..parts.len() {
+        // A backtick without a partner stays.
+        if i % 2 == 1 && i + 1 == parts.len() { row.add(.Plain, "`${parts[i]}") }
+        else { row.add(if i % 2 == 1 { .Name } else { .Plain }, parts[i]) }
+    }
+    wrap(row, w)
+}
+
+priv fn first_sentence(s: str) -> str {
+    let i: u64 = 24
+    while i < s.len() {
+        if s.byte(i) == '.' && (i + 1 == s.len() || s.byte(i + 1) == ' ') { return s[0..i + 1].clone() }
+        i += 1
+    }
+    s.clone()
+}
+
+priv fn reasons(db: Db, h: Hit, t: Tongue) -> str {
+    let f: view Item = db.items[h.item]
+    let out: Vec<str> = []
+    if h.typed && h.fit < 0.3 && h.why.len() == 0 { out.push(t.word(db, "fits")) }
+    for y in h.why { out.push(t.say(db, [short(x) for x in y.say(db)])) }
+    if f.pkg != "std" { out.push(t.say(db, ["in", f.pkg.clone()])) }
+    std.text.join(out, " · ")
+}
+
+/// Cut to exactly `w` cells, or filled up with spaces.
+fn Row.fit(r: Row, w: u64) -> Row {
+    let n = r.cells()
+    if n <= w {
+        let out = r.clone()
+        out.add(.Plain, spaces(w - n))
+        return out
+    }
+    let out = Row.new()
+    let left = less(w, 1)
+    for s in r.segs {
+        let k = cells(s.text)
+        if k <= left { out.add(s.ink, s.text); left -= k; continue }
+        out.add(s.ink, cut(s.text, left))
+        break
+    }
+    if w > 0 { out.add(.Dim, "…") }
+    out.add(.Plain, spaces(less(w, out.cells())))
+    out
+}
+
+/// `whole` lines are for copying, so they don't wrap.
+struct Fact { key: str, rows: Vec<Row>, whole: bool = false }
+
+/// The figure of one function, its doc, the call, and what else you need to use it.
+priv fn detail(db: Db, h: Hit, t: Tongue, w: u64) -> Vec<Row> {
+    let f: view Item = db.items[h.item]
+    let rows = figure(shape_of(f, h.map, h.ret), w)
+    rows.push(Row.new())
+    if f.doc.len() > 0 { for r in prose(f.doc, w) { rows.push(r.clone()) } }
+    else { for r in wrap(Row.of(.Dim, t.word(db, "nodoc")), w) { rows.push(r.clone()) } }
+    rows.push(Row.new())
+
+    let facts: Vec<Fact> = [Fact { key: "fact.call", rows: [Row.of(.Name, f.call())], whole: true }]
+    let limits = [Row.of(.Plain, "${g.name}: ${short(g.bound)}") for g in f.gen if g.bound.len() > 0]
+    if limits.len() > 0 { facts.push(Fact { key: "fact.where", rows: limits }) }
+    if f.terms.len() > 0 { facts.push(Fact { key: "fact.if", rows: [Row.of(.Plain, clean(f.terms))] }) }
+    for s in f.needs {
+        let .Some(layers) = db.layers.get_view(s) else { continue }
+        let list: Vec<Row> = []
+        for l in layers {
+            if list.len() == 4 || !(l.pkg == f.pkg || l.pkg == "std" || s.starts_with(l.pkg)) { continue }
+            let r = Row.of(.Service, l.name)
+            if l.doc.len() > 0 { r.add(.Dim, "  ${clean(first_sentence(l.doc)).replace("`", "")}") }
+            list.push(r)
+        }
+        if list.len() > 0 { facts.push(Fact { key: "fact.provide", rows: list }) }
+    }
+    if f.pkg != "std" {
+        let flags: str = if db.flags.get_view(f.pkg) is .Some(x) { x.to_owned() } else { "" }
+        facts.push(Fact { key: "fact.add", rows: [Row.of(.Plain, "blood pkg add ${f.pkg} $flags".trim())], whole: true })
+    }
+    facts.push(Fact { key: "fact.source", rows: [Row.of(.Dim, "https://github.com/anomalyco/blood/blob/v${db.version}/${f.file}#L${f.line}")], whole: true })
+
+    let widest: u64 = 0
+    for x in facts { widest = std.num.max(widest, cells(t.word(db, x.key))) }
+    for i in 0..facts.len() {
+        let end = i + 1 == facts.len()
+        let first = true
+        for r in facts[i].rows {
+            for l in wrap(r, if facts[i].whole { std.u64.MAX } else { std.num.max(less(w, widest + 5), 12) }) {
+                let row = Row.of(.Line, if first { if end { "└─ " } else { "├─ " } } else if end { "   " } else { "│  " })
+                let key = if first { t.word(db, facts[i].key) } else { "" }
+                row.add(.Dim, key)
+                row.add(.Plain, spaces(widest + 2 - cells(key)))
+                rows.push(row.with(l))
+                first = false
+            }
+        }
+    }
+    rows
+}
+
+/// Two lines for a list: the name with how close it is, then what goes in and out.
+priv fn item(db: Db, h: Hit, t: Tongue, w: u64) -> (Row, Row) {
+    let f: view Item = db.items[h.item]
+    let name = name_row(f.name)
+    let marks = if h.typed { Row.of(.Flow, meter(h.fit)) } else { Row.new() }
+    let note = reasons(db, h, t)
+    let right = Row.of(.Dim, note)
+    if note.len() > 0 && h.typed { right.add(.Plain, " ") }
+    right.join(marks)
+    let top = Row.new()
+    if name.cells() + right.cells() + 1 < w {
+        top = name.clone()
+        top.add(.Plain, spaces(w - name.cells() - right.cells()))
+        top.join(right)
+    } else {
+        top = name.fit(less(w, marks.cells() + 1))
+        top.add(.Plain, " ")
+        top.join(marks)
+    }
+    (top.fit(w), flow(shape_of(f, h.map, h.ret)).fit(w))
+}
+
+/// `1,234`
+priv fn number(n: u64) -> str {
+    let s = "$n"
+    let out = ""
+    for i in 0..s.len() {
+        if i > 0 && (s.len() - i) % 3 == 0 { out.push(",") }
+        out.push(s[i..i + 1])
+    }
+    out
+}
+
+priv fn count(db: Db, n: u64, text: str, t: Tongue) -> str {
+    if text.trim().len() == 0 { return t.say(db, ["count.all", number(n)]) }
+    if n == 0 { t.word(db, "count.none") } else if n == 1 { t.word(db, "count.one") } else { t.say(db, ["count.many", number(n)]) }
+}
+
+priv fn nothing(db: Db, q: Query, o: Limits, t: Tongue, w: u64) -> Vec<Row> {
+    let tips: Vec<str> = []
+    if q.args is .Some(args) {
+        if args.len() > 1 { tips.push(t.word(db, "tip.argument")) }
+        if q.ret.is_some() { tips.push(t.word(db, "tip.result")) }
+    }
+    if o.have.is_some() || q.needs.is_some() { tips.push(t.word(db, "tip.services")) }
+    if o.safe || q.fails.is_some() { tips.push(t.word(db, "tip.fail")) }
+    if o.pkg.len() > 0 { tips.push(t.say(db, ["tip.scope", o.pkg.clone()])) }
+    if tips.len() == 0 { tips.push(t.word(db, "tip.words")) }
+    let rows = missing(db, q, w)
+    rows.push(Row.new())
+    for r in wrap(Row.of(.Plain, std.text.join(tips, " ")), w) { rows.push(r.clone()) }
+    rows
+}
+
+/// The drop, with the name and what the tool does beside it.
+priv fn logo(db: Db, t: Tongue, w: u64) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    let line = wrap(Row.of(.Plain, t.word(db, "tagline")), std.num.max(less(w, 16), 12))
+    let from: u64 = if line.len() > 2 { 4 } else { 5 }
+    for i in 0..DROP.len() {
+        let r = Row.of(.Logo, DROP[i])
+        if i >= 1 && i < 4 { r.add(.Name, "  ${WORD[i - 1]}") }
+        if i >= from && i - from < line.len() { r.add(.Plain, "  "); r.join(line[i - from]) }
+        rows.push(r)
+    }
+    rows
+}

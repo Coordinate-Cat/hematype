@@ -1,0 +1,32 @@
+/// Messages, from `site/lang/*.json`. The page uses the same files.
+namespace hematype
+
+struct Lang { id: str, name: str, words: Map<str, str> }
+
+/// A chosen language over English, which fills in what a language lacks.
+struct Tongue { at: u64 }
+
+priv fn find_lang(db: Db, id: str) -> Option<u64> {
+    for i in 0..db.langs.len() { if std.text.eq_ignore_ascii_case(db.langs[i].id, id) { return .Some(i) } }
+    .None
+}
+
+/// The language of a locale such as `ja_JP.UTF-8`.
+priv fn lang_of_locale(db: Db, locale: str) -> Option<u64> {
+    let end: u64 = 0
+    while end < locale.len() && locale.byte(end) != '.' && locale.byte(end) != '@' { end += 1 }
+    let head: str = locale[0..end].clone()
+    let full = head.replace("_", "-")
+    if find_lang(db, full) is .Some(i) { return .Some(i) }
+    find_lang(db, (full.split("-"))[0])
+}
+
+/// The message of `say[0]` with the rest of `say` in its `{0}`, `{1}`.
+fn Tongue.say(t: Tongue, db: Db, say: Vec<str>) -> str {
+    let key: view str = say[0]
+    let text: str = if db.langs[t.at].words.get_view(key) is .Some(s) { s.to_owned() }
+        else if db.langs[0].words.get_view(key) is .Some(s) { s.to_owned() } else { key.to_owned() }
+    for i in 1..say.len() { text = text.replace("{${i - 1}}", say[i]) }
+    text
+}
+fn Tongue.word(t: Tongue, db: Db, key: str) -> str { t.say(db, [key.clone()]) }

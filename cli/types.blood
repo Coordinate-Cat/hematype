@@ -1,0 +1,423 @@
+/// Blood's types as a query or a signature writes them, and the parser for both.
+/// This follows `site/engine.js` step for step: `test/cli.test.mjs` holds the two to the same answers.
+namespace hematype
+
+@derive(Copy, Eq)
+enum Kind { Any, Gen, View, Dyn, Slice, Array, Tuple, Fn, Path }
+
+/// How a parameter is passed.
+@derive(Copy, Eq)
+enum Mode { Read, Mut, Move }
+
+fn Mode.word(m: Mode) -> str { match m { .Read => "", .Mut => "mut ", .Move => "move " } }
+
+/// One type. Its parts are `count` entries of `Pool.kids` from `from`; a function's last part is its result.
+/// `name` and `fails` index `Pool.text` and `Pool.lists`, where 0 means none.
+@derive(Copy)
+struct Node { kind: Kind, name: u32 = 0, from: u32 = 0, count: u32 = 0, stored: bool = false, fails: u32 = 0 }
+
+@derive(Copy)
+struct Kid { node: u32, mode: Mode = .Read }
+
+/// Every type of the index and of the queries, so that a type is a number and copies for free.
+struct Pool { text: Vec<str>, ids: Map<str, u32>, nodes: Vec<Node>, kids: Vec<Kid>, lists: Vec<Vec<str>> }
+
+fn Pool.new() -> Pool {
+    let p = Pool { text: [], ids: Map.new<str, u32>(), nodes: [], kids: [], lists: [] }
+    p.nodes.push(Node { kind: .Any })
+    p.lists.push([])
+    let _ = p.intern("")
+    p
+}
+
+fn Pool.intern(mut p: Pool, s: str) -> u32 {
+    if p.ids.get_view(s) is .Some(id) { return id.to_owned() }
+    let id = p.text.len().to_u32()
+    p.text.push(s.clone())
+    p.ids.insert(s.clone(), id)
+    id
+}
+
+fn Pool.add(mut p: Pool, kind: Kind, name: str, parts: Vec<Kid>) -> u32 {
+    let from = p.kids.len().to_u32()
+    for k in parts { p.kids.push(k) }
+    let name = p.intern(name)
+    p.nodes.push(Node { kind, name, from, count: parts.len().to_u32() })
+    p.nodes.len().to_u32() - 1
+}
+
+fn Pool.name(p: Pool, t: u32) -> view str { p.text[p.nodes[t.to_u64()].name.to_u64()] }
+fn Pool.kid(p: Pool, n: Node, i: u32) -> Kid { p.kids[(n.from + i).to_u64()] }
+fn Pool.sub(p: Pool, t: u32, i: u32) -> u32 { p.kid(p.nodes[t.to_u64()], i).node }
+
+/// Turns the names in `gen` into type variables. `None` takes single capitals, as queries write them.
+fn Pool.bind(mut p: Pool, t: u32, gen: Option<Vec<str>>, bare: bool) {
+    let n = p.nodes[t.to_u64()]
+    if n.kind == .Path && (n.count == 0 || !bare) {
+        let name: str = p.text[n.name.to_u64()].clone()
+        let is_gen = match gen { .Some(names) => names.contains(name), .None => one_capital(name) }
+        if is_gen {
+            p.nodes[t.to_u64()] = Node { kind: .Gen, name: n.name }
+            return
+        }
+    }
+    for i in 0..n.count { p.bind(p.kid(n, i).node, gen, bare) }
+}
+
+/// `T` or `T1`.
+priv fn one_capital(s: str) -> bool {
+    s.len() > 0 && std.text.is_ascii_upper(s.byte(0)) && (s.len() == 1 || (s.len() == 2 && std.text.is_ascii_digit(s.byte(1))))
+}
+
+fn Pool.spell(p: Pool, t: u32) -> str {
+    let out = ""
+    p.push_show(t, mut out)
+    out
+}
+
+fn Pool.push_list(p: Pool, n: Node, count: u32, mut out: str) {
+    for i in 0..count {
+        if i > 0 { out.push(", ") }
+        let k = p.kid(n, i)
+        out.push(k.mode.word())
+        p.push_show(k.node, mut out)
+    }
+}
+
+fn Pool.push_show(p: Pool, t: u32, mut out: str) {
+    let n = p.nodes[t.to_u64()]
+    match n.kind {
+        .Any => out.push("_"),
+        .Gen => out.push(p.name(t)),
+        .View => { out.push("view "); p.push_show(p.kid(n, 0).node, mut out) },
+        .Dyn => { out.push("dyn "); p.push_show(p.kid(n, 0).node, mut out) },
+        .Slice => { out.push("["); p.push_show(p.kid(n, 0).node, mut out); out.push("]") },
+        .Array => { out.push("["); p.push_show(p.kid(n, 0).node, mut out); out.push("; "); out.push(p.name(t)); out.push("]") },
+        .Tuple => { out.push("("); p.push_list(n, n.count, mut out); out.push(if n.count == 1 { ",)" } else { ")" }) },
+        .Fn => {
+            out.push(if n.stored { "fn(" } else { "(" })
+            p.push_list(n, n.count - 1, mut out)
+            out.push(") -> ")
+            p.push_show(p.kid(n, n.count - 1).node, mut out)
+            if n.fails > 0 {
+                let list: view Vec<str> = p.lists[n.fails.to_u64()]
+                let single = list.len() == 1 && plain_error(list[0])
+                out.push(" fails ")
+                if single { out.push(list[0]) } else { out.push("{ "); out.push(std.text.join(list, ", ")); out.push(" }") }
+            }
+        },
+        .Path => {
+            out.push(p.name(t))
+            if n.count > 0 { out.push("<"); p.push_list(n, n.count, mut out); out.push(">") }
+        },
+    }
+}
+
+priv fn plain_error(s: str) -> bool {
+    if s.len() == 0 || !std.text.is_ascii_upper(s.byte(0)) { return false }
+    for i in 0..s.len() { if !is_word(s.byte(i)) { return false } }
+    true
+}
+
+// ---------- Tokens ----------
+
+priv fn is_word(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+@derive(Copy)
+struct Token { at: u64, end: u64 }
+
+/// The length of the space at `i`, 0 when there is none. An ideographic space counts, as input methods type it.
+priv fn space_at(s: str, i: u64) -> u64 {
+    let b = s.byte(i)
+    if b == ' ' || (b >= 9 && b <= 13) { return 1 }
+    if b == 0xC2 && i + 1 < s.len() && s.byte(i + 1) == 0xA0 { return 2 }
+    if b == 0xE3 && i + 2 < s.len() && s.byte(i + 1) == 0x80 && s.byte(i + 2) == 0x80 { return 3 }
+    0
+}
+
+priv fn tokens(s: str) -> Vec<Token> {
+    let out: Vec<Token> = []
+    let i: u64 = 0
+    let n = s.len()
+    while i < n {
+        let gap = space_at(s, i)
+        if gap > 0 { i += gap; continue }
+        let b = s.byte(i)
+        let next: u8 = if i + 1 < n { s.byte(i + 1) } else { 0 }
+        let end = i + 1
+        if b == 'r' && next == '#' && i + 2 < n && is_word(s.byte(i + 2)) && !std.text.is_ascii_digit(s.byte(i + 2)) {
+            end = i + 3
+            while end < n && is_word(s.byte(end)) { end += 1 }
+        } else if std.text.is_ascii_digit(b) {
+            while end < n && (is_word(s.byte(end)) || s.byte(end) == '.') { end += 1 }
+        } else if is_word(b) {
+            while end < n && is_word(s.byte(end)) { end += 1 }
+        } else if b == '"' || b == 39 {
+            let j = i + 1
+            while j < n && s.byte(j) != b { j += if s.byte(j) == 92 { 2 } else { 1 } }
+            if j < n { end = j + 1 }
+        } else if (b == '-' && next == '>') || (b == '=' && (next == '>' || next == '=')) || (b == '|' && next == '|') || (b == '&' && next == '&')
+            || ((b == '!' || b == '<' || b == '>') && next == '=') {
+            end = i + 2
+        } else if b == '.' && next == '.' {
+            end = if i + 2 < n && s.byte(i + 2) == '=' { i + 3 } else { i + 2 }
+        } else if b >= 0x80 {
+            while end < n && !s.is_char_boundary(end) { end += 1 }
+        }
+        out.push(Token { at: i, end })
+        i = end
+    }
+    out
+}
+
+// ---------- Parser ----------
+
+/// Why some text is not a type or a query: a message key and its values.
+struct Bad { say: Vec<str> }
+
+priv const DEEPEST: u64 = 100
+
+struct Reader { src: str, t: Vec<Token>, i: u64 = 0, top: bool = false, depth: u64 = 0 }
+
+struct Parens { kids: Vec<Kid>, trailing: bool }
+
+fn Reader.new(src: str, top: bool) -> Reader { Reader { src: src.clone(), t: tokens(src), top } }
+
+/// The text of the token `n` further on, empty past the end.
+fn Reader.peek(r: Reader, n: u64) -> view str {
+    if r.i + n >= r.t.len() { return r.src[0..0] }
+    let t = r.t[r.i + n]
+    r.src[t.at..t.end]
+}
+fn Reader.is(r: Reader, s: str) -> bool { r.peek(0) == s }
+fn Reader.more(r: Reader) -> bool { r.i < r.t.len() }
+fn Reader.take(mut r: Reader) -> str {
+    let s: str = r.peek(0).to_owned()
+    r.i += 1
+    s
+}
+fn Reader.eat(mut r: Reader, s: str) -> bool {
+    let hit = r.is(s)
+    if hit { r.i += 1 }
+    hit
+}
+fn Reader.want(mut r: Reader, s: str) fails { Bad } {
+    if r.eat(s) { return }
+    if r.more() { fail Bad { say: ["err.before", s.clone(), r.take()] } }
+    fail Bad { say: ["err.end", s.clone()] }
+}
+fn Reader.unexpected(mut r: Reader) -> Bad { Bad { say: ["err.unexpected", r.take()] } }
+
+priv fn is_ident(s: str) -> bool {
+    let at: u64 = if s.starts_with("r#") { 2 } else { 0 }
+    s.len() > at && is_word(s.byte(at)) && !std.text.is_ascii_digit(s.byte(at))
+}
+
+priv fn one_of(s: str, chars: str) -> bool { s.len() == 1 && chars.contains(s) }
+
+fn Reader.path(mut r: Reader) -> str fails { Bad } {
+    if !is_ident(r.peek(0)) {
+        if r.more() { fail Bad { say: ["err.type_before", r.take()] } }
+        fail Bad { say: ["err.type_end"] }
+    }
+    let n = r.take()
+    while r.is(".") && is_ident(r.peek(1)) {
+        r.i += 1
+        n.push(".")
+        n.push(r.take())
+    }
+    n
+}
+
+/// Skips a balanced run until one of `stops` shows outside brackets.
+fn Reader.skip(mut r: Reader, stops: [str]) {
+    let stack: Vec<str> = []
+    while r.more() {
+        let s = r.take()
+        if stack.len() == 0 {
+            let stop = false
+            for x in stops { if s == x { stop = true } }
+            // `from` is also an ordinary parameter name: `requires from <= to`.
+            if s == "from" && !(r.peek(0) == "{" || (r.more() && is_word(r.peek(0).byte(0)))) { stop = false }
+            if stop { r.i -= 1; return }
+        }
+        if s == "(" { stack.push(")") }
+        else if s == "[" { stack.push("]") }
+        else if s == "{" { stack.push("}") }
+        else if stack.len() > 0 && s == stack[stack.len() - 1] { let _ = stack.pop() ?? "" }
+    }
+}
+
+fn Reader.braces(mut r: Reader) fails { Bad } {
+    r.i += 1
+    r.skip(["}"])
+    r.want("}")?
+}
+
+/// `{ A, B<C> }`
+fn Reader.list(mut r: Reader) -> Vec<str> fails { Bad } {
+    r.want("{")?
+    let out: Vec<str> = []
+    while r.more() && !r.is("}") {
+        let p = r.path()?
+        if r.is("<") {
+            let from = r.t[r.i].at
+            let depth: i64 = 0
+            let end = from
+            while r.more() {
+                if r.is("<") { depth += 1 }
+                if r.is(">") { depth -= 1 }
+                end = r.t[r.i].end
+                r.i += 1
+                if depth == 0 { break }
+            }
+            p.push(r.src[from..end])
+        }
+        out.push(p)
+        if !r.eat(",") { break }
+    }
+    r.want("}")?
+    out
+}
+
+/// `single` allows the `A -> B` closure form, which a return type or a query's top level must not take.
+fn Reader.type_of(mut r: Reader, mut p: Pool, single: bool) -> u32 fails { Bad } {
+    r.depth += 1
+    if r.depth > DEEPEST { fail r.unexpected() }
+    let t = r.atom(mut p)?
+    if single && r.is("->") {
+        r.i += 1
+        t = r.closure(mut p, [Kid { node: t }], false)?
+    }
+    r.depth -= 1
+    t
+}
+
+/// The result and the failures of a function type, after its arrow.
+fn Reader.closure(mut r: Reader, mut p: Pool, args: Vec<Kid>, stored: bool) -> u32 fails { Bad } {
+    let kids = args.clone()
+    kids.push(Kid { node: r.type_of(mut p, true)? })
+    let errs: Option<Vec<str>> = .None
+    while true {
+        if r.eat("from") {
+            if r.is("{") { r.braces()? } else { let _ = r.path()? }
+        } else if r.eat("fails") {
+            errs = .Some(if r.is("{") { r.list()? } else { [r.path()?] })
+        } else { break }
+    }
+    Pool.add_fn(mut p, kids, move errs, stored)
+}
+
+fn Pool.add_fn(mut p: Pool, kids: Vec<Kid>, move errs: Option<Vec<str>>, stored: bool) -> u32 {
+    let id = p.add(.Fn, "", kids)
+    p.nodes[id.to_u64()].stored = stored
+    if move errs is .Some(list) {
+        p.nodes[id.to_u64()].fails = p.lists.len().to_u32()
+        p.lists.push(list)
+    }
+    id
+}
+
+fn Reader.moded(mut r: Reader, mut p: Pool, single: bool) -> Kid fails { Bad } {
+    let mode: Mode = .Read
+    if (r.is("mut") || r.is("move")) && r.peek(1).len() > 0 && !one_of(r.peek(1), ",)|>") {
+        mode = if r.is("mut") { .Mut } else { .Move }
+        r.i += 1
+    }
+    Kid { node: r.type_of(mut p, single)?, mode }
+}
+
+fn Reader.parens(mut r: Reader, mut p: Pool) -> Parens fails { Bad } {
+    r.want("(")?
+    let top = r.top
+    r.top = false
+    let out = Parens { kids: [], trailing: false }
+    while r.more() && !r.is(")") {
+        out.kids.push(r.moded(mut p, true)?)
+        out.trailing = r.eat(",")
+        if !out.trailing { break }
+    }
+    r.want(")")?
+    r.top = top
+    out
+}
+
+fn Pool.unit(mut p: Pool) -> u32 { p.add(.Tuple, "", []) }
+
+fn Reader.atom(mut r: Reader, mut p: Pool) -> u32 fails { Bad } {
+    if r.eat("_") { return p.add(.Any, "", []) }
+    if r.is("view") && r.peek(1).len() > 0 && !one_of(r.peek(1), ",)]>.") {
+        r.i += 1
+        let t = r.type_of(mut p, false)?
+        return p.add(.View, "", [Kid { node: t }])
+    }
+    if r.eat("dyn") {
+        let t = r.type_of(mut p, false)?
+        return p.add(.Dyn, "", [Kid { node: t }])
+    }
+    if r.eat("[") {
+        let t = r.type_of(mut p, true)?
+        if r.eat(";") {
+            let from = if r.more() { r.t[r.i].at } else { r.src.len() }
+            r.skip(["]"])
+            let end = if r.i > 0 { r.t[r.i - 1].end } else { from }
+            let size: str = r.src[from..std.num.max(from, end)].clone()
+            r.want("]")?
+            return p.add(.Array, size, [Kid { node: t }])
+        }
+        r.want("]")?
+        return p.add(.Slice, "", [Kid { node: t }])
+    }
+    if r.eat("||") {
+        if r.eat("->") { return r.closure(mut p, [], false)? }
+        let unit = p.unit()
+        return p.add_fn([Kid { node: unit }], .None, false)
+    }
+    if r.eat("|") {
+        let args: Vec<Kid> = []
+        while r.more() && !r.is("|") {
+            args.push(r.moded(mut p, false)?)
+            if !r.eat(",") { break }
+        }
+        r.want("|")?
+        return r.after_args(mut p, args, false)?
+    }
+    if r.is("fn") && r.peek(1) == "(" {
+        // A stored function, which can't capture.
+        r.i += 1
+        let a = r.parens(mut p)?
+        return r.after_args(mut p, a.kids, true)?
+    }
+    if r.is("(") {
+        let a = r.parens(mut p)?
+        if r.is("->") && !r.top {
+            r.i += 1
+            return r.closure(mut p, a.kids, false)?
+        }
+        if a.kids.len() == 1 && a.kids[0].mode == .Read && !a.trailing { return a.kids[0].node }
+        let parts = [Kid { node: k.node } for k in a.kids]
+        return p.add(.Tuple, "", parts)
+    }
+    let name = r.path()?
+    let args: Vec<Kid> = []
+    if r.eat("<") {
+        while r.more() && !r.is(">") {
+            if std.text.is_ascii_digit(r.peek(0).byte(0)) {
+                let n = r.take()
+                args.push(Kid { node: p.add(.Path, n, []) })
+            } else {
+                args.push(Kid { node: r.type_of(mut p, true)? })
+            }
+            if !r.eat(",") { break }
+        }
+        r.want(">")?
+    }
+    p.add(.Path, name, args)
+}
+
+fn Reader.after_args(mut r: Reader, mut p: Pool, args: Vec<Kid>, stored: bool) -> u32 fails { Bad } {
+    if r.eat("->") { return r.closure(mut p, args, stored)? }
+    let kids = args.clone()
+    kids.push(Kid { node: p.unit() })
+    p.add_fn(kids, .None, stored)
+}

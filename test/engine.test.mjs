@@ -43,7 +43,7 @@ test('a clause in the query wins over the buttons', () => assert.ok(find('str ->
 test('type variables stay consistent', () => assert.ok(!names('Vec<T> -> Vec<Vec<T>>', 50).includes('std.Vec.clone')));
 test('bounds rule out types that no impl covers', () => assert.ok(!find('Option<T>, T -> T').some(x => x.f.pkg === 'sql')));
 test('a query for a type does not list functions over any T', () => assert.ok(!find('std.text.Pair -> _').some(x => x.f.n === 'std.Box.new')));
-test('unfinished text gives a readable error', () => assert.throws(() => H.parseQuery('str -> Vec<'), /at the end/));
+test('unfinished text gives a readable error', () => assert.throws(() => H.parseQuery('str -> Vec<'), e => e.say.join() === 'err.end,>'));
 test('unknown types are named, with the closest one', () => {
   const all = [...S.types, ...Object.keys(S.services)];
   assert.deepEqual(H.unknownTypes(H.parseQuery('str -> SocketAdr'), all), ['SocketAdr']);

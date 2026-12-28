@@ -3,162 +3,216 @@
 <head>
 <meta charset="utf-8">
 <title>Hematype signature search</title>
-<meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, with docs, a call to copy, test layers and a source link. Red and white, with a large search box. Similar to Hoogle for Haskell.">
+<meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, and draws each one as a box-drawing figure with its docs, a call to copy and a source link. In English and Japanese. Red and white, styled like a terminal. Similar to Hoogle for Haskell.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Mono:wght@400;500;700&family=Red+Hat+Text:wght@400;500;700&display=swap">
 <style>
-/* Blood bag label: a red field, a white label to write on, plasma yellow for whatever matched. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#170a0b);--ink:light-dark(#1c0b0d,#fbeeec);--dim:light-dark(#6b5154,#c9abaa);--field:light-dark(#a80f22,#7f0b19);--soft:light-dark(#fbeeed,#261113);--line:light-dark(#ecd5d3,#472322);--red:light-dark(#a80f22,#ff9a96);--hit:light-dark(#ffe7a0,#5c4512);--plasma:#ffd65c;--mono:"Red Hat Mono",ui-monospace,Menlo,Consolas,monospace}
+/* A terminal in blood red: every frame, wire and picture is a box-drawing character or a line that continues one. */
+@font-face{font-family:"JetBrains Mono";src:url(font/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:block}
+:root{color-scheme:light dark;--bg:light-dark(#fffdfc,#14090a);--ink:light-dark(#1c0b0d,#f7e9e7);--dim:light-dark(#6b5154,#bd9d9c);--field:light-dark(#a80f22,#6d0815);--line:light-dark(#d9a9a8,#6b2f31);--red:light-dark(#a80f22,#ff8a86);--vein:light-dark(#1d4f91,#8fbdf7);--hit:light-dark(#ffe7a0,#5c4512);--plasma:#ffd65c;--pick:light-dark(#fbeeed,#291214);--row:21px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
-.in{max-width:1240px;margin:auto;padding-inline:max(16px,4vw)}
-h1,h2{font-family:"Red Hat Display","Red Hat Text",sans-serif;font-weight:800;line-height:1.08;margin:0}
-code,.sig,kbd{font-family:var(--mono);overflow-wrap:anywhere}
-button,select,input{font:inherit;color:inherit}
-button{cursor:pointer}
-a,.go{color:var(--red);text-underline-offset:3px}
-.go{background:none;border:0;padding:0;text-decoration:underline;text-align:start}
-:focus-visible{outline:3px solid var(--plasma);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "JetBrains Mono",ui-monospace,Menlo,Consolas,"Hiragino Sans","Noto Sans JP",monospace;overflow-x:clip}
+.in{max-width:1360px;margin:auto;padding-inline:max(16px,3vw)}
+h1,h2,p,pre,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}
+h2{font-size:inherit;font-weight:700}
+button,select,input,code,pre{font:inherit;color:inherit}
+[hidden]{display:none!important}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:start}
+a,.go{color:var(--red);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+code{overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--plasma);outline-offset:2px}
+/* Art keeps a line height that lets the characters of two rows touch. */
+.art{font-size:15px;line-height:19px;white-space:pre;overflow-x:auto;scrollbar-width:thin}
+/* A frame with its title set into the top edge, as ┌─ title ───┐. */
+.box{position:relative;border:1px solid var(--line);padding:20px clamp(12px,1.6vw,22px) 18px}
+.box>h2{position:absolute;top:0;left:14px;transform:translateY(-50%);background:var(--bg);padding:0 8px;line-height:1.3;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hit{background:var(--hit)}.name{font-weight:700}.ns,.dim{color:var(--dim)}.key,.err{color:var(--red)}.svc{color:var(--vein)}.flow{color:var(--red);font-weight:700}.line{color:light-dark(#b9787a,#a35457)}
 </style>
 </head>
 <body>
 
 <style>
-header{background:var(--field);color:#fff;padding-block:clamp(20px,3vw,40px) clamp(18px,2.4vw,30px)}
-.top{display:flex;gap:14px;align-items:center;margin-bottom:18px}
-.top svg{width:44px;height:56px;flex:none}
-h1{font-size:clamp(30px,4vw,42px)}
-.top p{margin:4px 0 0}
-#q{display:block;width:100%;border:0;border-radius:6px;background:#fff;color:#1c0b0d;font:500 clamp(17px,2.4vw,26px)/1.3 var(--mono);padding:clamp(14px,1.8vw,20px) 18px}
+header{background:var(--field);color:#fff;padding-block:22px 26px}
+.top{display:flex;gap:26px;align-items:center;margin-bottom:16px}
+.top .art{overflow:visible;flex:none}
+.drop{text-shadow:.4px 0,-.4px 0}
+h1{line-height:0}h1 .art{font-size:clamp(17px,2.2vw,24px);line-height:1.267}
+.top p{margin-top:8px}
+.top label{margin-inline-start:auto;align-self:flex-start;flex:none}
+select{min-height:40px;border:1px solid #ffffff80;border-radius:0;background:var(--field);color:#fff;padding:6px 10px;font-size:16px;max-width:210px}
+.ask1{display:flex;align-items:center;background:#fff;color:#1c0b0d;border:3px double #a80f22;outline:3px solid #fff;font-size:clamp(17px,2vw,23px)}
+.ask1:focus-within{outline-color:var(--plasma)}
+.ask1 span{color:#a80f22;font-weight:700;padding-inline-start:14px}
+#q{flex:1;border:0;outline:0;background:none;padding:13px 12px;border-radius:0}
 #q::placeholder{color:#7a6265;opacity:1}
-#say{min-height:26px;margin:8px 0 0;font-size:15px}
+#say{min-height:26px;margin:12px 0 6px}
 #say .go{color:var(--plasma)}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.row+.row{margin-top:14px}
-.row>span{margin-inline-end:4px}
-.chip{min-height:40px;padding:6px 14px;border-radius:99px;border:1px solid #ffffff80;background:none;color:#fff;font-size:15px}
-.chip:hover{background:#ffffff1f}
-.chip[aria-pressed=true]{background:#fff;border-color:#fff;color:#8f0c1c;font-weight:700}
-#try .chip{font-family:var(--mono);font-size:14px;border-color:transparent;background:#00000033}
-#try .chip:hover{background:#00000055}
-.opt{display:inline-flex;gap:8px;align-items:center;min-height:40px;margin-inline-end:16px}
-.opt input{width:20px;height:20px;accent-color:var(--plasma)}
-.opt select{min-height:40px;border-radius:6px;border:1px solid #ffffff80;background:var(--field);color:#fff;padding:6px 10px;font-size:16px;max-width:200px}
-@media(max-width:640px){#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding:4px 16px;scrollbar-width:none}#try>*,#svc>*{flex:none}.row+.row{margin-top:8px}}
+.row{display:flex;flex-wrap:wrap;gap:0 15px;align-items:center}
+.chip{min-height:38px;white-space:pre}
+.chip:hover{text-decoration:underline;text-underline-offset:4px}
+#try .chip{color:var(--plasma)}
+.chip[aria-pressed]::before,.opt input::before{content:"[ ] "}
+.chip[aria-pressed=true]::before,.opt input:checked::before{content:"[■] "}
+.chip[aria-pressed=true]{color:var(--plasma);font-weight:700}
+.opt{display:inline-flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.opt input{appearance:none;margin:0;white-space:pre;cursor:pointer}
+.opt:has(input:checked){color:var(--plasma);font-weight:700}
+@media(max-width:760px){.drop{display:none}.top{align-items:flex-start;gap:12px;flex-wrap:wrap}.top label{order:-1;width:100%;text-align:end;height:0}.top select{min-height:36px}#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#try>*,#svc>*{flex:none}}
 </style>
 <header><div class="in">
   <div class="top">
-    <svg viewBox="0 0 44 56" aria-hidden="true"><path d="M22 1C30 14 42 24 42 36a20 20 0 0 1-40 0C2 24 14 14 22 1Z" fill="#fff"/><path d="M11 36h20M24 28l8 8-8 8" fill="none" stroke="#a80f22" stroke-width="5"/></svg>
-    <div><h1>Hematype</h1><p>Search Blood’s standard library and official packages by type, services and failures.</p></div>
+    <pre class="art drop" id="drop" aria-hidden="true"></pre>
+    <div><h1 aria-label="Hematype"><span class="art" id="word" aria-hidden="true"></span></h1><p data-t="tagline"></p></div>
+    <label><select id="lang" data-label="web.language"></select></label>
   </div>
-  <input id="q" type="text" aria-label="Signature, name or words to search for" placeholder="str, str -> Vec<str>" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-  <p id="say" role="status">Loading the index…</p>
-  <div class="row" id="try"><span>Try</span></div>
-  <div class="row" id="svc"><span>My function declares</span></div>
+  <div class="ask1"><span aria-hidden="true">&gt;</span><input id="q" type="text" data-label="web.search" placeholder="str, str -> Vec<str>" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <p id="say" role="status"></p>
+  <div class="row" id="try"><span data-t="web.try"></span></div>
+  <div class="row" id="svc"><span data-t="web.declares"></span></div>
   <div class="row">
-    <label class="opt"><input type="checkbox" id="safe">Hide functions that can fail</label>
-    <label class="opt" for="scope">Look in <select id="scope"><option value="">everything</option></select></label>
+    <label class="opt"><input type="checkbox" id="safe"><span data-t="web.safe"></span></label>
+    <label class="opt"><span data-t="web.scope"></span><select id="scope"></select></label>
   </div>
 </div></header>
 
 <style>
-main{padding-block:10px 40px}
-details.r{border-bottom:1px solid var(--line)}
-details.r>summary{list-style:none;cursor:pointer;padding:16px 0;display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:4px 28px}
-details.r>summary::-webkit-details-marker{display:none}
-details.r>summary:hover .sig b{text-decoration:underline;text-underline-offset:4px}
-.sig{font-size:15.5px;line-height:1.6}
-.sig b{font-weight:700}
-.sig i{font-style:normal;color:var(--dim)}
-.sig em{font-style:normal;color:var(--red);font-weight:500}
-.sig mark{background:var(--hit);color:inherit;border-radius:3px;padding:1px 3px;margin:0 -1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-.sum{grid-column:1;color:var(--dim);margin:0;max-width:78ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.fit{grid-column:2;grid-row:1/3;font-size:14px;color:var(--dim);text-align:end}
-.fit b{display:inline-block;background:var(--plasma);color:#1c0b0d;border-radius:3px;padding:1px 9px}
-.fit div+div{margin-top:4px}
-.more{background:var(--soft);border-radius:6px;padding:18px clamp(14px,2vw,24px);margin-bottom:18px}
-.more>p:first-child{margin-top:0;max-width:75ch}
-.copy{display:flex;gap:10px;align-items:start;margin:0 0 10px}
-.copy code{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:15px}
-.copy button,#next{min-height:44px;padding:8px 16px;border-radius:6px;border:0;background:var(--field);color:#fff;font-weight:700}
-dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 18px;margin:16px 0 0}
-dt{font-weight:700}dd{margin:0}
-dd ul{margin:4px 0 0;padding:0;list-style:none}dd li{margin-top:4px}
-dd code{font-size:15px}
-#next{margin-top:22px}
-#none{padding:36px 0;max-width:62ch}
-@media(max-width:760px){details.r>summary{grid-template-columns:minmax(0,1fr)}.fit{grid-column:1;grid-row:auto;text-align:start;display:flex;flex-wrap:wrap;gap:4px 14px}.fit div+div{margin:0}dl{grid-template-columns:minmax(0,1fr);gap:2px}dd{margin-bottom:12px}}
+main{padding-block:34px 44px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:34px 28px;align-items:start}
+#results{padding-inline:0;padding-bottom:0}
+#list li{border-top:1px dashed var(--line)}#list li:first-child{border-top:0}
+.r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 16px;width:100%;padding:10px 16px 11px 34px;position:relative}
+.r:hover{background:var(--pick)}
+.r[aria-expanded=true]{background:var(--pick)}
+.r[aria-expanded=true]::before{content:"►";position:absolute;left:13px;top:10px;color:var(--red)}
+.r .n{overflow-wrap:anywhere}
+.r .m{color:var(--red);letter-spacing:1px}
+.r .f,.r .w,.r .d{grid-column:1/-1;overflow-wrap:anywhere}
+.r .f{font-size:14px}.r .f .hit{padding:1px 0}
+.r .w,.r .d{font-size:13.5px;color:var(--dim)}
+.r .d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#next{display:block;width:100%;min-height:46px;border-top:1px solid var(--line);text-align:center;color:var(--red);font-weight:700}
+#next:hover{background:var(--pick)}
+#detail{position:sticky;top:26px;max-height:calc(100vh - 44px);display:flex;flex-direction:column}
+#body{overflow:auto;overscroll-behavior:auto;scrollbar-width:thin}
+#body .art{padding-bottom:4px}
+#body>.doc{margin:14px 0 18px;max-width:74ch}
+/* Facts hang from one line: ├─ call, ├─ source, └─ next. */
+.tree>div{display:grid;grid-template-columns:128px minmax(0,1fr);gap:0 8px;padding:4px 0 4px 26px;position:relative}
+.tree>div::before{content:"";position:absolute;left:4px;top:0;bottom:0;border-left:1px solid var(--line)}
+.tree>div:last-child::before{bottom:auto;height:17px}
+.tree>div::after{content:"";position:absolute;left:4px;top:17px;width:15px;border-top:1px solid var(--line)}
+.tree dt{color:var(--dim)}
+.tree li+li{margin-top:6px}
+.copy{display:flex;gap:12px;align-items:start}
+.copy code{flex:1}
+.copy button{flex:none;border:1px solid var(--line);padding:0 10px;color:var(--red);min-height:28px}
+.copy button:hover{background:var(--pick)}
+#none{padding:6px 22px 22px}#none p{margin-top:16px}
+li #detail{position:static;max-height:none;border-width:1px 0 0;background:var(--bg);padding-inline:16px}
+li #detail>h2{display:none}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.tree>div{grid-template-columns:minmax(0,1fr)}.r{padding-inline:28px 12px}.r[aria-expanded=true]::before{left:9px}}
 </style>
 <main class="in">
-  <div id="list"></div>
-  <button id="next" hidden>Show more</button>
+  <section class="box" id="results"><h2 data-t="web.results"></h2><ol id="list"></ol><button id="next" hidden data-t="web.more"></button></section>
+  <aside id="side"><section class="box" id="detail" hidden><h2 id="title"></h2><div id="body"></div></section></aside>
 </main>
 
 <style>
-.how{background:var(--soft);padding-block:clamp(30px,4vw,56px)}
-.how h2{font-size:clamp(24px,3vw,34px);margin-bottom:18px}
-.ask{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 40px}
-.ask div{border-top:1px solid var(--line);padding:14px 0}
-.ask .go{font:500 16px/1.4 var(--mono);overflow-wrap:anywhere;min-height:28px}
-.ask p{margin:4px 0 0;color:var(--dim)}
-footer{background:var(--field);color:#fff;padding-block:clamp(26px,3vw,44px)}
-footer .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 48px}
-footer h2{font-size:20px;margin-bottom:6px}footer p{margin:0}footer a{color:#fff}
+.help{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:34px 28px;align-items:start;padding-bottom:50px}
+.help>div{display:grid;gap:34px}
+#legend{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 18px;margin-top:16px}
+#legend dt{white-space:pre}
+#asks li{padding:7px 0}
+#asks .go{font-weight:700}#asks p{color:var(--dim)}
+#cli p{margin-bottom:14px}#cli p:last-child{margin:14px 0 0}
+#cli .copy{border:1px dashed var(--line);padding:10px 12px}
+footer{background:var(--field);color:#fff;padding-block:34px}
+footer .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px 44px;font-size:14px}
+footer h2{margin-bottom:4px}footer a{color:#fff}
+@media(max-width:1000px){.help{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section class="how"><div class="in">
-  <h2>How to ask</h2>
-  <div class="ask" id="ask"></div>
-</div></section>
+<section class="in help">
+  <div>
+    <section class="box"><h2 data-t="web.read"></h2><pre class="art" id="sample" aria-hidden="true"></pre><dl id="legend"></dl></section>
+    <section class="box" id="cli"><h2 data-t="web.cli"></h2><p data-t="web.cli.text"></p><div id="install"></div><p><a href="https://github.com/Coordinate-Cat/hematype#in-your-terminal" data-t="web.cli.more"></a></p></section>
+  </div>
+  <section class="box"><h2 data-t="web.ask"></h2><ul id="asks"></ul></section>
+</section>
 <footer><div class="in">
-  <div><h2>Where it comes from</h2><p id="from">Signatures and docs are the Blood compiler’s own output.</p></div>
-  <div><h2>How it was checked</h2><p id="checked"></p></div>
-  <div><h2>Unofficial</h2><p>Not affiliated with the <a href="https://github.com/anomalyco/blood">Blood project</a>, whose docs are quoted under its <a href="blood-license.txt">MIT license</a>. Blood is pre-alpha, so signatures change between releases.</p></div>
+  <div><h2 data-t="web.from"></h2><p id="from"></p></div>
+  <div><h2 data-t="web.checked"></h2><p id="checked"></p></div>
+  <div><h2 data-t="web.unofficial"></h2><p data-t="web.unofficial.text"></p><p><a href="https://github.com/anomalyco/blood">Blood</a> · <a href="blood-license.txt" data-t="web.license"></a> · <a href="https://github.com/Coordinate-Cat/hematype">GitHub</a></p></div>
 </div></footer>
 
 <script src="engine.js"></script>
+<script src="figure.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const H = self.Hema;
+const H = self.Hema, F = self.Fig, short = F.short;
 const START = 'str, str -> Vec<str>';
 const TRY = ['[u8] -> str', 'Vec<T>, (T -> bool) -> Vec<T>', 'str -> f64', 'Timestamp -> str', 'needs {Clock}', 'trim whitespace'];
 const SERVICES = [['Fs', 'std.sys.Fs'], ['Net', 'std.sys.Net'], ['Poll', 'std.sys.Poll'], ['Clock', 'std.sys.Clock'], ['Random', 'std.sys.Random'],
   ['Env', 'std.sys.Env'], ['Process', 'std.sys.Process'], ['Stdio', 'std.sys.Stdio'], ['Tasks', 'std.tasks.Tasks']];
 const ASK = [
-  ['str -> u64', 'Arguments, an arrow, then the result. Owned buffers also match slices, since reads borrow.'],
-  ['mut Vec<T>, T', 'Leave out the arrow to ask what takes these. Single capitals stand for any type.'],
-  ['-> std.sys.SocketAddr', 'Start with the arrow to ask what makes one.'],
-  ['sort: [T]', 'Put a name before a colon to narrow by both.'],
-  ['str -> Vec<u8> fails {}', 'Braces limit what may go wrong. Empty braces mean it can’t fail.'],
-  ['str -> str needs {Fs, Env}', 'Lists the services you have. Functions that need others are left out.'],
-  ['parse date', 'Plain words search names and docs.'],
-  ['fn find(hay: str, needle: str) -> Option<u64> {', 'Paste a function you were about to write, to see whether it exists.'],
-];
-const PRE = /\bstd\.(Ordering|Option|Result|Atomic|Malformed|Mutex|NotFound|Shared|Box|Map|Set|Vec|Default|Eq|Hash|Ord|Clone|Copy|Discard|Portable|Shareable|Show|Storable)\b/g;
+  ['str -> u64', 'basic'], ['mut Vec<T>, T', 'takes'], ['-> std.sys.SocketAddr', 'makes'], ['sort: [T]', 'name'],
+  ['str -> Vec<u8> fails {}', 'safe'], ['str -> str needs {Fs, Env}', 'needs'], ['parse date', 'words'],
+  ['fn find(hay: str, needle: str) -> Option<u64> {', 'paste']];
+const INSTALL = 'curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh';
 const PAGE = 30;
 
-let items = [], env = {}, S = {}, byHash = new Map(), found = [], st = { q: START, svc: null, safe: false, scope: '', open: '', n: PAGE };
-const short = s => s.replace(PRE, '$1');
+let items = [], env = {}, S = {}, count = {}, byHash = new Map(), found = [], last = null;
+let st = { q: START, svc: null, safe: false, scope: '', open: '', n: PAGE, lang: '' };
 const hashOf = n => n.replace(/_/g, '--').replace(/\./g, '-');
+
+// ---------- Languages ----------
+
+// Every message is in lang/*.json. A key that a language lacks shows in English.
+let langs = { en: 'English' }, base = {}, words = {};
+const T = (key, ...a) => (words[key] ?? base[key] ?? key).replace(/\{(\d)\}/g, (_, i) => a[i] ?? '');
+const num = n => n.toLocaleString(st.lang || 'en');
+
+function pickLang() {
+  const asked = [new URLSearchParams(location.search).get('lang'), st.lang, ...(navigator.languages || [])].filter(Boolean);
+  for (const a of asked) for (const l of Object.keys(langs)) if (a.toLowerCase() === l.toLowerCase() || a.toLowerCase().split('-')[0] === l.toLowerCase()) return l;
+  return 'en';
+}
+async function setLang(l) {
+  try { words = l === 'en' ? base : await load(`lang/${l}.json`); } catch { words = base; l = 'en'; }
+  st.lang = l;
+  document.documentElement.lang = l;
+  document.querySelectorAll('[data-t]').forEach(e => (e.textContent = T(e.dataset.t)));
+  document.querySelectorAll('[data-label]').forEach(e => e.setAttribute('aria-label', T(e.dataset.label)));
+  $('svc').querySelectorAll('[data-k]').forEach(e => (e.textContent = T(e.dataset.k)));
+  $('asks').innerHTML = ASK.map(([q, k]) => `<li><button class="go" data-q="${esc(q)}">${esc(q)}</button><p>${esc(T('ask.' + k))}</p></li>`).join('');
+  $('legend').innerHTML = [['line', '─► ', 'in'], ['flow', '━━', 'hit'], ['line', '┄┄', 'opt'], ['flow', '◄━', 'mut'], ['svc', 'needs', 'svc'], ['err', 'fails', 'err'], ['flow', '■■■□□', 'meter']]
+    .map(([c, t, k]) => `<dt class="${c}" aria-hidden="true">${t}</dt><dd>${esc(T('web.read.' + k))}</dd>`).join('');
+  $('install').innerHTML = copyRow(INSTALL);
+  $('lang').value = l;
+  $('scope').options[0].textContent = T('web.everything');
+  about();
+}
+function about() {
+  if (!items.length) return;
+  const c = S.checked;
+  $('from').textContent = T('web.from.text', num(items.length), Object.keys(count).length - 1, S.version);
+  if (c) $('checked').textContent = T('web.checked.text', num(c.calls), S.version, (100 * c.ok / c.calls).toFixed(1));
+}
 
 // ---------- Drawing ----------
 
-const typeHtml = s => esc(short(s)).replace(/\b(mut|move|view|fails)\b(?= )/g, '<em>$1</em>');
+const segs = l => l.map(([c, t]) => (c ? `<span class="${c}">${esc(t)}</span>` : esc(t))).join('');
+const art = rows => rows.map(segs).join('\n');
 
-function sigHtml(x) {
-  const f = x.f, hit = new Set(x.map);
-  const cut = f.n.lastIndexOf('.') + 1;
-  const ps = f.p.map((p, i) => {
-    const t = `${p.m ? `<em>${p.m}</em> ` : ''}${esc(p.n)}: ${typeHtml(p.s)}${p.d !== undefined ? `<i> = ${esc(p.d.length > 28 ? '…' : p.d)}</i>` : ''}`;
-    return hit.has(i) ? `<mark>${t}</mark>` : t;
-  });
-  const ret = f.rs ? ` -&gt; ${x.ret ? `<mark>${typeHtml(f.rs)}</mark>` : typeHtml(f.rs)}` : '';
-  const row = (k, l) => (l.length ? ` <i>${k} {</i> ${l.map(n => esc(short(n))).join('<i>,</i> ')} <i>}</i>` : '');
-  return `<i>${esc(f.n.slice(0, cut))}</i><b>${esc(f.n.slice(cut))}</b>(${ps.join(', ')})${ret}${row('needs', f.e)}${row('fails', f.x)}`;
+// How many characters fit across the open function's box.
+function columns(el) {
+  const s = getComputedStyle(el), probe = document.createElement('span');
+  probe.className = 'art'; probe.textContent = '─'.repeat(50); probe.style.cssText = 'position:absolute;visibility:hidden';
+  el.append(probe);
+  const w = probe.getBoundingClientRect().width / 50;
+  probe.remove();
+  return Math.max(24, Math.floor((el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / w - 0.2));
 }
 
 // A doc's [[Name]] is relative to where it was written. Without a function to show, it stays plain.
@@ -174,59 +228,67 @@ function follow(name, f) {
 }
 const docHtml = (d, f) => esc(d)
   .replace(/\[\[([\w.#]+)\]\]/g, (_, n) => { const q = follow(n, f); return q ? `<button class="go" data-q="${esc(q)}">${n}</button>` : `<code>${n}</code>`; })
-  .replace(/`([^`]+)`/g, '<code>$1</code>');
+  .replace(/`([^`]+)`/g, '<code class="name">$1</code>');
 const firstSentence = d => { const m = /^.{24,}?\.(?=\s|$)/s.exec(d); return (m ? m[0] : d).replace(/:\s*$/, '.'); };
-const plain = d => esc(firstSentence(d).replace(/\[\[|\]\]/g, '')).replace(/`([^`]+)`/g, '<code>$1</code>');
+const plain = d => esc(firstSentence(d).replace(/\[\[|\]\]|`/g, ''));
 
-function fitHtml(x) {
-  const out = [];
-  if (x.typed && x.fit < 0.3 && !x.why.length) out.push('<div><b>Fits as is</b></div>');
-  x.why.forEach(w => out.push(`<div>${esc(short(w))}</div>`));
-  if (x.f.pkg !== 'std') out.push(`<div>in ${esc(x.f.pkg)}</div>`);
-  return out.join('');
-}
-
-const copyRow = t => `<div class="copy"><code>${esc(t)}</code><button data-copy="${esc(t)}">Copy</button></div>`;
-
-function moreHtml(f) {
-  const L = [];
-  const dd = (k, v) => L.push(`<dt>${k}</dt><dd>${v}</dd>`);
-  if (f.g.length) {
-    const b = f.g.filter(g => g[1]);
-    if (b.length) dd('Type limits', b.map(([n, x]) => `<code>${esc(n)}: ${esc(short(x))}</code>`).join('<br>'));
-  }
-  if (f.e.length) dd('Services', f.e.map(n => {
-    const s = (S.services || {})[n];
-    if (!s) return `<code>${esc(n)}</code>`;
-    const layers = s.l.filter(l => l.o === f.pkg || l.o === 'std' || n.startsWith(l.o));
-    return `<code>${esc(n)}</code>${s.host ? ', part of <code>std.sys.Host</code>' : ''}${s.def ? `, by default <code>${esc(s.def)}</code>` : ''}` +
-      (layers.length ? `<ul>${layers.slice(0, 6).map(l => `<li><code>provide { ${esc(l.n + (l.a === '()' ? '' : l.a))} }</code>${l.d ? ' ' + plain(l.d) : ''}</li>`).join('')}</ul>` : '');
-  }).join('<br>'));
-  const errs = f.x.filter(x => !f.gen.has(x));
-  if (errs.length) dd('Failures', errs.map(x => `<code>${esc(short(x))}</code>`).join(', ') + '. Pass on with <code>?</code>, or give a fallback with <code>??</code>.');
-  else if (f.x.length) dd('Failures', 'Only what the closure you pass can fail with.');
-  if (f.tail2) dd('Conditions', `<code>${esc(f.tail2)}</code>`);
-  if (f.pkg !== 'std') {
-    const p = (S.pkgs || {})[f.pkg] || {};
-    dd('Package', copyRow(`blood pkg add ${f.pkg}${p.flags ? ' ' + p.flags : ''}`) + (p.grants ? `Its own dependencies also need ${p.grants === 1 ? 'a <code>Grant</code> line' : p.grants + ' <code>Grant</code> lines'}, which the command prints.` : ''));
-  }
-  // Types worth following: named ones that are neither scalars nor in the prelude.
-  const names = t => { const o = []; H.mapType(t, x => { if (x.n.includes('.') && !short(x.n).match(/^[A-Z]\w*$/)) o.push(x.n); return x; }); return o; };
-  const takes = [...new Set(f.p.flatMap(p => names(p.t)))].slice(0, 4), gives = f.r ? [...new Set(names(f.r))].slice(0, 2) : [];
-  const own = f.n.slice(0, f.n.lastIndexOf('.'));
-  const next = [
-    ...takes.filter(n => made.has(n)).map(n => `<button class="go" data-q="-&gt; ${esc(n)}">What makes a ${esc(H.last(n))}</button>`),
-    ...gives.filter(n => taken.has(n)).map(n => `<button class="go" data-q="${esc(n)} -&gt; _">What takes a ${esc(H.last(n))}</button>`),
-    `<button class="go" data-q="${esc(own)}.">More in ${esc(own)}</button>`];
-  dd('Next', next.join('<br>'));
-  dd('Source', `<a href="https://github.com/anomalyco/blood/blob/v${esc(S.version)}/${esc(f.file)}#L${f.line}">${esc(f.file)}, line ${f.line}</a>`);
-  return `${f.d ? `<p>${docHtml(f.d, f)}</p>` : '<p>This function has no doc comment.</p>'}${copyRow(H.callText(f))}<dl>${L.join('')}</dl>`;
-}
+const copyRow = t => `<div class="copy"><code>${esc(t)}</code><button data-copy="${esc(t)}">${esc(T('web.copy'))}</button></div>`;
+const reasons = x => [
+  ...(x.typed && x.fit < 0.3 && !x.why.length ? [T('fits')] : x.why.map(([k, ...a]) => T(k, ...a.map(short)))),
+  ...(x.f.pkg !== 'std' ? [T('in', x.f.pkg)] : [])].join(' · ');
 
 function rowHtml(x, i) {
-  const open = st.open === x.f.n;
-  return `<details class="r" data-i="${i}"${open ? ' open' : ''}><summary><div class="sig">${sigHtml(x)}</div>${x.f.d ? `<p class="sum">${plain(x.f.d)}</p>` : ''}<div class="fit">${fitHtml(x)}</div></summary>${open ? `<div class="more">${moreHtml(x.f)}</div>` : ''}</details>`;
+  const why = reasons(x), lv = F.level(x);
+  return `<li><button class="r" data-i="${i}" aria-expanded="false"><span class="n">${segs(F.nameOf(x.f))}</span>` +
+    (x.typed ? `<span class="m" role="img" aria-label="${esc(T('web.closeness', lv))}">${F.meter(x)}</span>` : '<span></span>') +
+    `<span class="f">${segs(F.flow(x))}</span>${why ? `<span class="w">${esc(why)}</span>` : ''}${x.f.d ? `<span class="d" lang="en">${plain(x.f.d)}</span>` : ''}</button></li>`;
 }
+
+function detailHtml(x, w) {
+  const f = x.f, L = [], dd = (k, v) => L.push(`<div><dt>${esc(T(k))}</dt><dd>${v}</dd></div>`);
+  dd('fact.call', copyRow(H.callText(f)));
+  const limits = f.g.filter(g => g[1]);
+  if (limits.length) dd('fact.where', limits.map(([n, b]) => `<code>${esc(n)}: ${esc(short(b))}</code>`).join('<br>'));
+  if (f.tail2) dd('fact.if', `<code>${esc(f.tail2)}</code>`);
+  for (const n of f.e) {
+    const s = (S.services || {})[n];
+    const layers = s ? s.l.filter(l => l.o === f.pkg || l.o === 'std' || n.startsWith(l.o)).slice(0, 6) : [];
+    if (layers.length) dd('fact.provide', `<ul>${layers.map(l => `<li><code class="svc">${esc(l.n + (l.a === '()' ? '' : l.a))}</code>${l.d ? ` <span class="dim" lang="en">${plain(l.d)}</span>` : ''}</li>`).join('')}</ul>`);
+  }
+  if (f.pkg !== 'std') {
+    const p = (S.pkgs || {})[f.pkg] || {};
+    dd('fact.add', copyRow(`blood pkg add ${f.pkg}${p.flags ? ' ' + p.flags : ''}`) + (p.grants ? `<p class="dim">${esc(T('web.grants'))}</p>` : ''));
+  }
+  dd('fact.source', `<a href="https://github.com/anomalyco/blood/blob/v${esc(S.version)}/${esc(f.file)}#L${f.line}">${esc(f.file)}#L${f.line}</a>`);
+  // Types worth following: named ones that are neither scalars nor in the prelude.
+  const names = t => { const o = []; H.mapType(t, y => { if (y.n.includes('.') && !short(y.n).match(/^[A-Z]\w*$/)) o.push(y.n); return y; }); return o; };
+  const takes = [...new Set(f.p.flatMap(p => names(p.t)))].slice(0, 4), gives = f.r ? [...new Set(names(f.r))].slice(0, 2) : [];
+  const own = f.n.slice(0, f.n.lastIndexOf('.'));
+  dd('web.next', [
+    ...takes.filter(n => made.has(n)).map(n => ['-> ' + n, T('web.makes', H.last(n))]),
+    ...gives.filter(n => taken.has(n)).map(n => [n + ' -> _', T('web.takes', H.last(n))]),
+    [own + '.', T('web.siblings', own)]].map(([q, t]) => `<button class="go" data-q="${esc(q)}">${esc(t)}</button>`).join('<br>'));
+  return `<pre class="art" role="img" aria-label="${esc(F.flow(x).map(s => s[1]).join(''))}">${art(F.figure(x, w))}</pre>` +
+    `<p class="doc"${f.d ? ' lang="en"' : ''}>${f.d ? docHtml(f.d, f) : esc(T('nodoc'))}</p><dl class="tree">${L.join('')}</dl>`;
+}
+
+// Wide windows show the chosen function beside the list, narrow ones right under its row.
+const two = matchMedia('(min-width:1001px)');
+function choose(i, byHand) {
+  const d = $('detail'), x = found[i];
+  $('list').querySelectorAll('[aria-expanded=true]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  if (!x) { d.hidden = true; $('side').append(d); return; }
+  const b = $('list').querySelector(`[data-i="${i}"]`);
+  b.setAttribute('aria-expanded', 'true');
+  (two.matches ? $('side') : b.parentNode).append(d);
+  d.hidden = false;
+  st.open = x.f.n;
+  $('title').textContent = x.f.n;
+  $('body').innerHTML = detailHtml(x, columns($('body')));
+  $('body').scrollTop = 0;
+  if (byHand) try { history.replaceState(null, '', '#' + hashOf(x.f.n)); } catch {}
+}
+const chosen = () => { const b = $('list').querySelector('[aria-expanded=true]'); return b ? +b.dataset.i : -1; };
 
 // ---------- Searching ----------
 
@@ -238,13 +300,13 @@ function run() {
   save();
   const text = st.q.trim();
   let q;
-  try { q = H.parseQuery(text); } catch (e) { $('say').textContent = `${e.message}. Showing the last complete search.`; return; }
+  try { q = H.parseQuery(text); } catch (e) { if (!e.say) throw e; $('say').textContent = `${T(...e.say)} · ${T('web.kept')}`; return; }
   const bad = H.unknownTypes(q, typeNames);
   if (bad.length) {
     const near = H.nearest(bad[0], typeNames);
     const to = near && short(near);
     found = [];
-    $('say').innerHTML = `No type is named ${esc(bad[0])}.` + (near ? ` <button class="go" data-q="${esc(st.q.replace(new RegExp('\\b' + bad[0].replace(/\./g, '\\.') + '\\b', 'g'), to))}">Search for ${esc(to)}</button>` : '');
+    $('say').innerHTML = esc(T('unknown', bad[0])) + (near ? ` <button class="go" data-q="${esc(st.q.replace(new RegExp('\\b' + bad[0].replace(/\./g, '\\.') + '\\b', 'g'), to))}">${esc(T('mean', to))}</button>` : '');
     draw(q);
     return;
   }
@@ -252,22 +314,26 @@ function run() {
   found = H.search(q, items, env, { have: st.svc, safe: st.safe, scope: scope ? f => f.pkg === scope : null });
   if (q.ret) found.forEach(x => (x.ret = !!x.f.rs));
   const n = found.length;
-  $('say').textContent = !text ? `${n.toLocaleString('en')} functions. Type a signature, a name or a few words.`
-    : `${n.toLocaleString('en')} ${n === 1 ? 'function fits' : 'functions fit'}${n > 1 ? ', closest first' : ''}.`;
+  $('say').textContent = !text ? `${T('count.all', num(n))} · ${T('count.hint')}` : n > 1 ? T('count.many', num(n)) : T(n ? 'count.one' : 'count.none');
   draw(q);
 }
 
 function draw(q) {
+  last = q;
+  $('side').append($('detail')); // Out of the list before the list is replaced
   const shown = found.slice(0, st.n);
-  if (shown.length) $('list').innerHTML = shown.map(rowHtml).join('');
-  else {
+  if (shown.length) {
+    $('list').innerHTML = shown.map(rowHtml).join('');
+    choose(Math.max(0, shown.findIndex(x => x.f.n === st.open)));
+  } else {
     const tips = [];
-    if (q.args && q.args.length > 1) tips.push('Drop an argument.');
-    if (q.ret && q.args) tips.push('Leave the result as <code>_</code> to see what takes these arguments.');
-    if (st.svc || q.needs) tips.push('Allow more services.');
-    if (st.safe || q.fails) tips.push('Allow functions that can fail. Many of Blood’s conversions fail in place of returning an <code>Option</code>.');
-    if (st.scope) tips.push(`Look beyond ${esc(st.scope)}.`);
-    $('list').innerHTML = `<div id="none"><h2>Nothing fits</h2><p>${tips.join(' ') || 'Try fewer or shorter words.'}</p></div>`;
+    if (q.args && q.args.length > 1) tips.push(T('tip.argument'));
+    if (q.ret && q.args) tips.push(T('tip.result'));
+    if (st.svc || q.needs) tips.push(T('tip.services'));
+    if (st.safe || q.fails) tips.push(T('tip.fail'));
+    if (st.scope) tips.push(T('tip.scope', st.scope));
+    $('list').innerHTML = `<li id="none"><pre class="art" aria-hidden="true">${art(F.missing(q, columns($('results')) - 4))}</pre><p>${esc(tips.join(' ') || T('tip.words'))}</p></li>`;
+    choose(-1);
   }
   $('next').hidden = found.length <= st.n;
 }
@@ -275,7 +341,7 @@ function draw(q) {
 let timer;
 const later = () => { clearTimeout(timer); timer = setTimeout(run, 70); };
 const ask = q => { st.q = $('q').value = q; st.n = PAGE; st.open = ''; run(); };
-const save = () => { try { localStorage.setItem('hematype', JSON.stringify({ q: st.q, svc: st.svc, safe: st.safe, scope: st.scope })); } catch {} };
+const save = () => { try { localStorage.setItem('hematype', JSON.stringify({ q: st.q, svc: st.svc, safe: st.safe, scope: st.scope, lang: st.lang })); } catch {} };
 
 function controls() {
   $('q').value = st.q;
@@ -289,13 +355,16 @@ function controls() {
 
 // ---------- Events ----------
 
+$('drop').textContent = F.DROP.join('\n');
+$('word').textContent = F.WORD.join('\n');
 $('try').insertAdjacentHTML('beforeend', TRY.map(t => `<button class="chip" data-q="${esc(t)}">${esc(t)}</button>`).join(''));
-$('svc').insertAdjacentHTML('beforeend', [['any services', 'any'], ['no services', 'none'], ...SERVICES].map(([t, v]) => `<button class="chip" data-s="${v}" aria-pressed="false">${t}</button>`).join(''));
-$('ask').innerHTML = ASK.map(([q, t]) => `<div><button class="go" data-q="${esc(q)}">${esc(q)}</button><p>${esc(t)}</p></div>`).join('');
+$('svc').insertAdjacentHTML('beforeend', [['', 'any', 'web.any'], ['', 'none', 'web.none'], ...SERVICES].map(([t, v, k]) => `<button class="chip" data-s="${v}"${k ? ` data-k="${k}"` : ''} aria-pressed="false">${t}</button>`).join(''));
+$('scope').innerHTML = '<option value=""></option>';
 
 $('q').addEventListener('input', () => { st.q = $('q').value; st.n = PAGE; st.open = ''; later(); });
 $('safe').addEventListener('change', () => { st.safe = $('safe').checked; st.n = PAGE; run(); });
 $('scope').addEventListener('change', () => { st.scope = $('scope').value; st.n = PAGE; run(); });
+$('lang').addEventListener('change', async () => { await setLang($('lang').value); save(); run(); });
 $('svc').addEventListener('click', e => {
   const v = e.target.dataset.s;
   if (!v) return;
@@ -310,37 +379,47 @@ $('next').addEventListener('click', () => {
   $('list').insertAdjacentHTML('beforeend', found.slice(at, st.n).map((x, i) => rowHtml(x, at + i)).join(''));
   $('next').hidden = found.length <= st.n;
 });
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('.r');
+  if (!b) return;
+  if (!two.matches && b.getAttribute('aria-expanded') === 'true') choose(-1);
+  else choose(+b.dataset.i, true);
+});
 document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.q) { ask(b.dataset.q); $('q').focus({ preventScroll: true }); scrollTo({ top: 0 }); }
   if (b.dataset.copy) {
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
-    catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = 'Selected'; }
-    setTimeout(() => (b.textContent = 'Copy'), 1400);
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = T('web.copied'); }
+    catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = T('web.selected'); }
+    setTimeout(() => (b.textContent = T('web.copy')), 1400);
   }
 });
-$('list').addEventListener('toggle', e => {
-  const d = e.target;
-  if (!d.matches('details.r')) return;
-  const x = found[+d.dataset.i];
-  if (!x) return;
-  if (d.open) {
-    if (!d.querySelector('.more')) d.insertAdjacentHTML('beforeend', `<div class="more">${moreHtml(x.f)}</div>`);
-    st.open = x.f.n;
-    try { history.replaceState(null, '', '#' + hashOf(x.f.n)); } catch {}
-  } else if (st.open === x.f.n) st.open = '';
-}, true);
 document.addEventListener('keydown', e => {
   const t = document.activeElement;
   if (e.key === '/' && !/INPUT|SELECT/.test(t.tagName)) { e.preventDefault(); $('q').focus(); $('q').select(); }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    const all = [...$('list').querySelectorAll('summary')], i = all.indexOf(t);
+    const all = [...$('list').querySelectorAll('.r')], i = all.indexOf(t);
     if (i < 0 && !(t === $('q') && e.key === 'ArrowDown')) return;
     e.preventDefault();
-    (i === 0 && e.key === 'ArrowUp' ? $('q') : all[i + (e.key === 'ArrowDown' ? 1 : -1)] || t).focus();
+    const to = i === 0 && e.key === 'ArrowUp' ? $('q') : all[i + (e.key === 'ArrowDown' ? 1 : -1)] || t;
+    to.focus();
+    if (two.matches && to !== $('q')) choose(+to.dataset.i, true);
   }
 });
+// Figures are drawn for the width they have, so a new width needs new ones.
+let wide = innerWidth;
+addEventListener('resize', () => {
+  if (innerWidth === wide) return;
+  wide = innerWidth;
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (!items.length) return; sample(); if (found.length) choose(chosen()); else if (last) draw(last); }, 120);
+});
+const sample = () => {
+  const f = H.hydrate({
+    n: 'fill', p: [['mut', 'into', '[u8]'], ['', 'from', 'File'], ['', 'max', 'u64', '1024']], r: 'u64', e: ['Fs'], x: ['IoError'], f: '', w: 0 }, new Map());
+  $('sample').innerHTML = art(F.figure({ f, map: [0], ret: true }, columns($('sample').parentNode)));
+};
 const openHash = () => {
   const n = byHash.get(location.hash.slice(1));
   if (!n || n === st.open) return false;
@@ -368,14 +447,17 @@ async function start(kept) {
     if (old && typeof old.q === 'string') Object.assign(st, old);
   } catch {}
   if (kept && kept.st) Object.assign(st, kept.st);
+  try { [langs, base] = await Promise.all([load('lang/list.json'), load('lang/en.json')]); } catch {}
+  $('lang').innerHTML = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}" lang="${esc(k)}">${esc(v)}</option>`).join('');
+  await setLang(pickLang());
   controls();
   try {
     S = await load('services.json');
-    const all = (S.bytes / 1e6).toFixed(1);
-    const recs = await load('index.json', n => ($('say').textContent = `Loading the index, ${(n / 1e6).toFixed(1)} of ${all} MB`));
+    const all = S.bytes, bar = n => { const k = Math.min(20, Math.round(20 * n / all)); return `[${'■'.repeat(k)}${'□'.repeat(20 - k)}] ${(n / 1e6).toFixed(1)} / ${(all / 1e6).toFixed(1)} MB`; };
+    const recs = await load('index.json', n => ($('say').textContent = `${T('web.loading')} ${bar(n)}`));
     const cache = new Map();
     items = recs.map(r => H.hydrate(r, cache));
-  } catch { $('say').textContent = 'The index didn’t load. Check your connection and reload the page.'; return; }
+  } catch { $('say').textContent = T('web.failed'); return; }
   env = { impls: S.impls, refined: Object.fromEntries(Object.entries(S.refined).map(([k, v]) => [k, { k: 'p', n: v, a: [] }])) };
   typeNames = [...S.types, 'buf', 'simd', ...Object.keys(S.services)];
   items.forEach(f => {
@@ -383,15 +465,14 @@ async function start(kept) {
     owners.add(f.n.slice(0, f.n.lastIndexOf('.')));
     if (f.r) H.mapType(f.r, x => (made.add(x.n), x));
     f.p.forEach(p => H.mapType(p.t, x => (taken.add(x.n), x)));
+    count[f.pkg] = (count[f.pkg] || 0) + 1;
   });
-  const count = {};
-  items.forEach(f => (count[f.pkg] = (count[f.pkg] || 0) + 1));
-  $('scope').insertAdjacentHTML('beforeend', Object.keys(count).sort((a, b) => (a === 'std' ? -1 : b === 'std' ? 1 : a < b ? -1 : 1)).map(p => `<option value="${esc(p)}">${esc(p)} (${count[p].toLocaleString('en')})</option>`).join(''));
-  const c = S.checked;
-  $('from').textContent = `${items.length.toLocaleString('en')} functions from std and ${Object.keys(count).length - 1} packages, as the Blood ${S.version} compiler prints them. Left out: names marked internal, std.rt, C exports, packages a project can’t fetch, and items without pub, which Blood plans to make private.`;
-  if (c) $('checked').innerHTML = `A call to each of ${c.calls.toLocaleString('en')} functions was written from this index alone and given to the Blood ${S.version} compiler. It accepted ${(100 * c.ok / c.calls).toFixed(1)}%. The rest have limits that a signature doesn’t show, such as number-only type parameters. Functions with <code>requires</code> conditions weren’t part of this check.`;
+  $('scope').insertAdjacentHTML('beforeend', Object.keys(count).sort((a, b) => (a === 'std' ? -1 : b === 'std' ? 1 : a < b ? -1 : 1)).map(p => `<option value="${esc(p)}">${esc(p)} (${num(count[p])})</option>`).join(''));
+  about();
   if (!st.scope || !count[st.scope]) st.scope = '';
   controls();
+  await document.fonts?.ready;
+  sample();
   if (!openHash()) run();
 }
 const hot = window.claude?.hot;
