@@ -66,7 +66,7 @@ To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate 
 | `site/engine.js` | Signature parser, query parser and matcher. No dependencies |
 | `site/figure.js` | Draws a function as text |
 | `site/lang/` | Messages, one file per language, for the page and the tool |
-| `site/install.sh` | Installs the command line tool |
+| `site/install.sh`, `site/install.ps1` | Install the command line tool, the second on Windows |
 | `site/index.json`, `site/services.json` | Generated |
 | `build/update.sh` | Finds the newest Blood release and rebuilds if it is new |
 | `build/refresh.sh` | Rebuilds both for one Blood release |

@@ -106,3 +106,7 @@ test('what programs need is in the JSON', () => {
   assert.equal(one('std.BinaryHeap.push').add, undefined);
   assert.match(one('uint.U128.split').add, /^blood pkg add uint/);
 });
+
+test('a query that the shell cut at its > gets a hint', () => {
+  for (const q of ["'str -", 'str -']) assert.match(run(['--lang', 'en', '--', q]).stderr, /double quotes/, q);
+});

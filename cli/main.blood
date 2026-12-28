@@ -267,6 +267,8 @@ pub fn main() -> u8 {
             return stop("${t.say(db, ["unknown", name.clone()])}$near")
         }
         let hits = search(db, q, o)
+        // 'str -> u64' in the Command Prompt, where only double quotes are quotes.
+        if hits.len() == 0 && text.ends_with("-") { let _ = stop(t.word(db, "cli.redirect")) }
         let code = if a.json {
             let out = std.bytes.Bytes.new()
             for i in 0..std.num.min(limit, hits.len()) { json_line(db, hits[i], mut out) }

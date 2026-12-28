@@ -106,3 +106,35 @@ jobs:
           gh release create "$tag" hematype-* SHA256SUMS LICENSES.txt --target "$(git -C .. rev-parse HEAD)" --latest \
             --title "hematype $tool, Blood $blood" \
             --notes "Searches the functions of Blood $blood. Install: \`curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh\`"
+
+  # The way a visitor gets it, from the release that is out now.
+  install:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - if: runner.os != 'Windows'
+        run: sh site/install.sh && ~/.local/bin/hematype -n 1 "str -> u64"
+      - if: runner.os == 'Windows'
+        name: PowerShell 5.1
+        shell: powershell
+        run: |
+          Get-Content -Raw site/install.ps1 | Invoke-Expression
+          hematype -n 1 "str -> u64"
+          if ($LASTEXITCODE) { exit 1 }
+          if ([Environment]::GetEnvironmentVariable('Path', 'User') -notlike '*Programs\hematype*') { throw 'not in PATH' }
+      - if: runner.os == 'Windows'
+        name: PowerShell 7, over the one before
+        shell: pwsh
+        run: |
+          Get-Content -Raw site/install.ps1 | Invoke-Expression
+          hematype --json -n 1 "str -> u64"
+          if ($LASTEXITCODE) { exit 1 }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split 'Programs.hematype').Count -ne 2) { throw 'in PATH more than once' }
