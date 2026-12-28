@@ -21,7 +21,8 @@ command -v sha256sum > /dev/null || sum='shasum -a 256'
 (cd "$tmp" && grep "  $file\$" SHA256SUMS.txt > one && $sum -c one)
 mkdir -p "$dir"
 case $file in
-  *.zip) unzip -q "$tmp/$file" -d "$dir" ;;
+  # Git Bash has no unzip, but the tar of Windows reads zip files.
+  *.zip) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$tmp/$file")" -C "$(cygpath -w "$dir")"; dir=$dir/bin ;;
   *) tar -xzf "$tmp/$file" -C "$dir" ;;
 esac
 "$dir/blood" --version

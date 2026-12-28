@@ -18,6 +18,8 @@ case "$(uname -s)" in
 esac
 export BLOOD_CPU="${BLOOD_CPU:-$cpu}"
 cd cli
-PATH="$(cd "../$bin" && pwd):$PATH"
+# The Windows archive keeps its programs one folder down.
+bin=$(cd "../$bin" && pwd)
+PATH="$bin:$bin/bin:$PATH"
 blood pkg fetch
 blood build --release ${target:+--target "$target"} -o hematype$exe
