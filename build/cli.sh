@@ -14,5 +14,7 @@ fi
 # The program has to run on processors older than this one.
 export BLOOD_CPU="${BLOOD_CPU:-generic}"
 cd cli
-PATH="$PWD/../$bin:$PATH" blood build --release $target -o hematype
+PATH="$PWD/../$bin:$PATH"
+blood pkg fetch
+blood build --release $target -o hematype
 ./hematype --version

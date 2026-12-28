@@ -26,7 +26,7 @@ The same search and figures, as one program written in Blood. It holds the index
 
     curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh
 
-This puts `hematype` in `~/.local/bin`, or in `$HEMATYPE_DIR`. There are programs for Linux (x86-64, arm64) and macOS (Apple silicon). You can also take one from [Releases](https://github.com/Coordinate-Cat/hematype/releases/latest) by hand, or run `sh build/cli.sh` to build `cli/hematype` yourself.
+This puts `hematype` in `~/.local/bin`, or in `$HEMATYPE_DIR`. There are programs for Linux (x86-64, arm64) and macOS 15 or newer (Apple silicon). You can also take one from [Releases](https://github.com/Coordinate-Cat/hematype/releases/latest) by hand, or run `sh build/cli.sh` to build `cli/hematype` yourself.
 
     hematype                          search as you type
     hematype 'str, str -> Vec<str>'   print what fits, the closest one in full
