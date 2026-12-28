@@ -133,7 +133,7 @@ li #detail>h2{display:none}
 #legend dt{white-space:pre}
 #asks li{padding:7px 0}
 #asks .go{font-weight:700}#asks p{color:var(--dim)}
-#cli p{margin-bottom:14px}#cli p:last-child{margin:14px 0 0}
+#cli p{margin-bottom:14px}#cli p:last-child{margin:14px 0 0}#install p{margin:0 0 4px}#install .copy+p{margin-top:12px}
 #claude p{margin-bottom:14px}
 #cli .copy,#claude .copy{border:1px dashed var(--line);padding:10px 12px}
 footer{background:var(--field);color:#fff;padding-block:34px}
@@ -173,7 +173,11 @@ const ASK = [
   ['str -> u64', 'basic'], ['mut Vec<T>, T', 'takes'], ['-> std.sys.SocketAddr', 'makes'], ['sort: [T]', 'name'],
   ['str -> Vec<u8> fails {}', 'safe'], ['str -> str needs {Fs, Env}', 'needs'], ['parse date', 'words'],
   ['fn find(hay: str, needle: str) -> Option<u64> {', 'paste']];
-const INSTALL = 'curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh';
+const INSTALL = [
+  ['macOS, Linux', 'curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh'],
+  ['Windows (PowerShell)', 'irm https://coordinate-cat.github.io/hematype/install.ps1 | iex']];
+// The visitor's own system comes first.
+if (/Windows/.test(navigator.userAgent)) INSTALL.reverse();
 const PLUGIN = '/plugin install hematype --marketplace Coordinate-Cat/hematype';
 const PAGE = 30;
 
@@ -205,7 +209,7 @@ async function setLang(l) {
   $('asks').innerHTML = ASK.map(([q, k]) => `<li><button class="go" data-q="${esc(q)}">${esc(q)}</button><p>${esc(T('ask.' + k))}</p></li>`).join('');
   $('legend').innerHTML = [['line', '─► ', 'in'], ['flow', '━━', 'hit'], ['line', '┄┄', 'opt'], ['flow', '◄━', 'mut'], ['svc', 'needs', 'svc'], ['err', 'fails', 'err'], ['flow', '■■■□□', 'meter']]
     .map(([c, t, k]) => `<dt class="${c}" aria-hidden="true">${t}</dt><dd>${esc(T('web.read.' + k))}</dd>`).join('');
-  $('install').innerHTML = copyRow(INSTALL);
+  $('install').innerHTML = INSTALL.map(([on, command]) => `<p class="dim">${on}</p>${copyRow(command)}`).join('');
   $('plugin').innerHTML = copyRow(PLUGIN);
   // Only a translation that nobody has read yet has this message.
   $('draft').hidden = !T('draft');

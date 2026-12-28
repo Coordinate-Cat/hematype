@@ -10,20 +10,20 @@ Blood changes between releases, so a remembered function name or signature is of
 
 ## Search
 
-    hematype --json -n 5 'str, str -> Vec<str>'
+    hematype --json -n 5 "str, str -> Vec<str>"
 
-Always quote the query, since `>` is a redirect in the shell. Always pass a query: without one, `hematype` opens a screen for people.
+Always put the query in double quotes, since `>` is a redirect in every shell. Always pass a query: without one, `hematype` opens a screen for people.
 
 | Query | Finds |
 |---|---|
-| `'str -> u64'` | arguments, an arrow, then the result |
-| `'mut Vec<T>, T'` | what takes these; a single capital is any type |
-| `'-> std.sys.SocketAddr'` | what makes one |
-| `'sort: [T]'` | name and type together |
-| `'str -> Vec<u8> fails {}'` | what can't fail |
-| `'str -> str needs {Fs, Env}'` | what gets by with these services |
-| `'parse date'` | words in names and docs (English) |
-| `'fn find(hay: str, needle: str) -> Option<u64> {'` | whether a function you are about to write exists |
+| `"str -> u64"` | arguments, an arrow, then the result |
+| `"mut Vec<T>, T"` | what takes these; a single capital is any type |
+| `"-> std.sys.SocketAddr"` | what makes one |
+| `"sort: [T]"` | name and type together |
+| `"str -> Vec<u8> fails {}"` | what can't fail |
+| `"str -> str needs {Fs, Env}"` | what gets by with these services |
+| `"parse date"` | words in names and docs (English) |
+| `"fn find(hay: str, needle: str) -> Option<u64> {"` | whether a function you are about to write exists |
 
 Options: `--pkg NAME` looks in one package (`std` is the standard library), `--have Fs,Env` or `--have none` limits to the services your function declares, `--safe` leaves out what can fail.
 
@@ -38,14 +38,15 @@ One JSON object per line, the closest first.
 - `where` holds bounds on type parameters, such as `T: Ord`.
 - `add` is the command that adds the package. It is absent for `std`.
 
-Exit status 1 means that nothing fits: drop an argument, put `_` for the result (`'str -> _'`), or search by words. Status 2 is a mistake in the query, explained on standard error, often with the name you meant.
+Exit status 1 means that nothing fits: drop an argument, put `_` for the result (`"str -> _"`), or search by words. Status 2 is a mistake in the query, explained on standard error, often with the name you meant.
 
 Compare `hematype --version` with `blood --version`. If the index is for another release, treat a result as a lead and confirm it with `blood show NAME`. `blood check` has the last word.
 
 ## If the command is missing
 
-Offer the user this installer, and don't run it unasked. It puts one file in `~/.local/bin`:
+Offer the user this installer, and don't run it unasked. It adds one file and needs no administrator rights.
 
-    curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh
+- macOS, Linux: `curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh`
+- Windows, in PowerShell: `irm https://coordinate-cat.github.io/hematype/install.ps1 | iex`. Claude Code sees the command after a restart. Until then, run it as `"$LOCALAPPDATA/Programs/hematype/hematype.exe"` in Bash.
 
 Until then, fetch https://coordinate-cat.github.io/hematype/llms.txt, which links to plain-text lists of the same functions.

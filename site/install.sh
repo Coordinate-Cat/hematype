@@ -10,8 +10,13 @@ main() {
     'Linux x86_64') file=hematype-linux-x86_64 ;;
     'Linux aarch64' | 'Linux arm64') file=hematype-linux-arm64 ;;
     'Darwin arm64') file=hematype-macos-arm64 ;;
+    'Darwin x86_64') file=hematype-macos-x86_64 ;;
+    MINGW* | MSYS* | CYGWIN*) echo 'hematype: on Windows, run this in PowerShell: irm https://coordinate-cat.github.io/hematype/install.ps1 | iex' >&2; exit 1 ;;
     *) echo "hematype: no program for $(uname -sm) yet. The page works anywhere: https://coordinate-cat.github.io/hematype/" >&2; exit 1 ;;
   esac
+  if [ "$(uname -s)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 15 ]; then
+    echo 'hematype: this needs macOS 15 or newer. The page works anywhere: https://coordinate-cat.github.io/hematype/' >&2; exit 1
+  fi
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   curl -fsSL -o "$tmp/$file" "$base/$file"

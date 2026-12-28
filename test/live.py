@@ -5,6 +5,7 @@ import os, sys, threading, time
 from pathlib import Path
 import pyte
 
+sys.stdout.reconfigure(encoding="utf-8")
 WINDOWS = sys.platform == "win32"
 BIN = os.environ.get("HEMATYPE_BIN") or str(Path(__file__).parent.parent / "cli" / ("hematype.exe" if WINDOWS else "hematype"))
 COLS, ROWS = 120, 30
@@ -90,5 +91,10 @@ assert "std.text.split(s, sep)".encode() in t.raw.replace(b"\x1b[1m", b"").repla
 t = Terminal("-i", "trim")
 t.wait("› trim", "► std.")
 t.send("\x1b")
+t.ended()
+
+# Without a key press: the figure prints and the program ends.
+t = Terminal("-n", "1", "std.text.split")
+print(t.wait("┤ std.text.split ├─► Vec<str>", "呼び出し方"))
 t.ended()
 print("PASS")

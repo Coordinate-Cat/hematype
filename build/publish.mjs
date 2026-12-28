@@ -76,8 +76,9 @@ The page itself searches in the browser, so fetching it shows no results. Use on
 
 The \`hematype\` command runs the same search offline and prints JSON. Ask the user before installing it.
 
-    curl -fsSL ${HOME}install.sh | sh
-    hematype --json -n 5 'str, str -> Vec<str>'
+    curl -fsSL ${HOME}install.sh | sh      (macOS, Linux)
+    irm ${HOME}install.ps1 | iex           (Windows, in PowerShell)
+    hematype --json -n 5 "str, str -> Vec<str>"
 
 - [How to query it and read the answer](https://raw.githubusercontent.com/Coordinate-Cat/hematype/main/plugin/skills/hematype/SKILL.md): also a skill for Claude Code
 
@@ -178,7 +179,7 @@ for (const l of langs) {
   const words = JSON.parse(at(`site/lang/${l}.json`));
   const say = (k, ...a) => esc(words[k].replace(/\{(\d)\}/g, (_, i) => a[i])), num = n => n.toLocaleString(l);
   const app = { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Hematype', url: home(l), description: words['web.about'], inLanguage: l,
-    applicationCategory: 'DeveloperApplication', operatingSystem: 'Web, Linux, macOS', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, license: 'https://github.com/Coordinate-Cat/hematype/blob/main/LICENSE' };
+    applicationCategory: 'DeveloperApplication', operatingSystem: 'Web, Windows, macOS, Linux', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, license: 'https://github.com/Coordinate-Cat/hematype/blob/main/LICENSE' };
   const swap = (s, from, to) => { if (!(from instanceof RegExp ? from.test(s) : s.includes(from))) throw new Error(`site/index.html no longer has ${from}`); return s.replace(from, () => to); };
   let s = swap(page, /<title>.*<\/title>/, `${share(words['web.title'], words['web.about'], home(l))}\n${alternates}
 <script type="application/ld+json">${JSON.stringify(app).replace(/</g, '\\u003c')}</script>

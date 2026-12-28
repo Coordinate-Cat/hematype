@@ -24,13 +24,19 @@ Every result is drawn as a figure: what goes in on the left, what comes out on t
 
 The same search and figures, as one program written in Blood. It holds the index, so it works offline.
 
+macOS 15 or newer, and Linux:
+
     curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh
 
-This puts `hematype` in `~/.local/bin`, or in `$HEMATYPE_DIR`. There are programs for Linux (x86-64, arm64) and macOS 15 or newer (Apple silicon). You can also take one from [Releases](https://github.com/Coordinate-Cat/hematype/releases/latest) by hand, or run `sh build/cli.sh` to build `cli/hematype` yourself.
+Windows 10 or 11, in PowerShell. It runs without WSL:
+
+    irm https://coordinate-cat.github.io/hematype/install.ps1 | iex
+
+This puts `hematype` in `~/.local/bin`, or `%LOCALAPPDATA%\Programs\hematype` on Windows. Set `HEMATYPE_DIR` for another folder. You can also take a program from [Releases](https://github.com/Coordinate-Cat/hematype/releases/latest) by hand, or run `sh build/cli.sh` to build `cli/hematype` yourself. Blood calls its Windows target experimental, and Windows doesn't know the program's publisher, so it may warn about it.
 
     hematype                          search as you type
-    hematype 'str, str -> Vec<str>'   print what fits, the closest one in full
-    hematype --json 'str -> u64'      one JSON object per line, for scripts and agents
+    hematype "str, str -> Vec<str>"   print what fits, the closest one in full
+    hematype --json "str -> u64"      one JSON object per line, for scripts and agents
 
 `hematype --help` lists the rest. If the lines don't meet in your terminal, use `--ascii`.
 
@@ -42,7 +48,7 @@ A plugin with one skill, which has Claude look a function up before it writes a 
 
 Without the plugin, a line in your project's `CLAUDE.md` does much of the same:
 
-    Before calling a function of Blood's std or packages, look it up: hematype --json -n 5 'str, str -> Vec<str>'
+    Before calling a function of Blood's std or packages, look it up: hematype --json -n 5 "str, str -> Vec<str>"
 
 Assistants that only fetch pages can read [llms.txt](https://coordinate-cat.github.io/hematype/llms.txt), which links to plain-text lists of every function. `?q=` in the page's address opens a search.
 
