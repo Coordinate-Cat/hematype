@@ -47,4 +47,6 @@ Items without `pub`, names marked internal, `std.rt`, `@export` functions, funct
 
 Each argument is placed on a parameter, and differences add cost: a `Vec<T>` borrowing as `[T]`, a swapped order, a missing argument, an `Option` where you asked for the value. Type variables must stay consistent, and a bound such as `T: sql.Row` rules out types with no `impl`. Among equal fits, functions used more in Blood's own source come first.
 
-The docs quoted in `site/index.json` come from Blood, under the MIT license in `site/blood-license.txt`.
+## License
+
+Hematype is under the [MIT license](LICENSE). The signatures and docs in `site/index.json` and `site/services.json` come from Blood, under its own MIT license in [`site/blood-license.txt`](site/blood-license.txt).
