@@ -54,17 +54,20 @@ select{min-height:40px;border:1px solid #ffffff80;border-radius:0;background:var
 #q::placeholder{color:#7a6265;opacity:1}
 #say{min-height:26px;margin:12px 0 6px}
 #say .go{color:var(--plasma)}
-.row{display:flex;flex-wrap:wrap;gap:0 15px;align-items:center}
-.chip{min-height:38px;white-space:pre}
-.chip:hover{text-decoration:underline;text-underline-offset:4px}
-#try .chip{color:var(--plasma)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.row>span,.opt:has(select)>span{color:#ffd3cf;margin-inline-end:4px}
+/* What can be pressed has a frame and fills under the pointer. Plain words don't. */
+.chip,.opt:has(input){min-height:38px;padding:4px 11px;border:1px solid #ffffff8c;background:#ffffff14;white-space:pre}
+.chip:hover,.opt:has(input):hover{background:#fff;color:#8f0b1c;border-color:#fff}
+#try .chip{color:var(--plasma);border-color:var(--plasma)}
+#try .chip:hover{background:var(--plasma);color:#1c0b0d}
 .chip[aria-pressed]::before,.opt input::before{content:"[ ] "}
 .chip[aria-pressed=true]::before,.opt input:checked::before{content:"[■] "}
-.chip[aria-pressed=true]{color:var(--plasma);font-weight:700}
-.opt{display:inline-flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chip[aria-pressed=true],.opt:has(input:checked){background:var(--plasma);border-color:var(--plasma);color:#1c0b0d;font-weight:700}
+.opt{display:inline-flex;align-items:center;cursor:pointer}
+.opt:has(select){margin-inline-start:14px;gap:6px}
 .opt input{appearance:none;margin:0;white-space:pre;cursor:pointer}
-.opt:has(input:checked){color:var(--plasma);font-weight:700}
-@media(max-width:760px){.drop{display:none}.top{align-items:flex-start;gap:12px;flex-wrap:wrap}.top label{order:-1;width:100%;text-align:end;height:0}.top select{min-height:36px}#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#try>*,#svc>*{flex:none}}
+@media(max-width:760px){.drop{display:none}.top{align-items:flex-start;gap:12px;flex-wrap:wrap}.top label{order:-1;width:100%;text-align:end;height:0}.top select{min-height:36px}#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#try>*,#svc>*{flex:none}.opt:has(select){margin-inline-start:0}}
 @media(max-width:400px){h1 .art{font-size:15px}.top select{max-width:104px}}
 </style>
 <noscript><p class="in">The search runs in your browser and needs JavaScript. AI assistants and other programs: read <a href="https://coordinate-cat.github.io/hematype/llms.txt">llms.txt</a>, which lists the same functions as plain text.</p></noscript>
