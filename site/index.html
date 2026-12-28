@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hematype signature search</title>
+<meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, with docs, a call to copy, test layers and a source link. Red and white, with a large search box. Similar to Hoogle for Haskell.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@800&family=Red+Hat+Mono:wght@400;500;700&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+/* Blood bag label: a red field, a white label to write on, plasma yellow for whatever matched. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#170a0b);--ink:light-dark(#1c0b0d,#fbeeec);--dim:light-dark(#6b5154,#c9abaa);--field:light-dark(#a80f22,#7f0b19);--soft:light-dark(#fbeeed,#261113);--line:light-dark(#ecd5d3,#472322);--red:light-dark(#a80f22,#ff9a96);--hit:light-dark(#ffe7a0,#5c4512);--plasma:#ffd65c;--mono:"Red Hat Mono",ui-monospace,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.in{max-width:1240px;margin:auto;padding-inline:max(16px,4vw)}
+h1,h2{font-family:"Red Hat Display","Red Hat Text",sans-serif;font-weight:800;line-height:1.08;margin:0}
+code,.sig,kbd{font-family:var(--mono);overflow-wrap:anywhere}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+a,.go{color:var(--red);text-underline-offset:3px}
+.go{background:none;border:0;padding:0;text-decoration:underline;text-align:start}
+:focus-visible{outline:3px solid var(--plasma);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--field);color:#fff;padding-block:clamp(20px,3vw,40px) clamp(18px,2.4vw,30px)}
+.top{display:flex;gap:14px;align-items:center;margin-bottom:18px}
+.top svg{width:44px;height:56px;flex:none}
+h1{font-size:clamp(30px,4vw,42px)}
+.top p{margin:4px 0 0}
+#q{display:block;width:100%;border:0;border-radius:6px;background:#fff;color:#1c0b0d;font:500 clamp(17px,2.4vw,26px)/1.3 var(--mono);padding:clamp(14px,1.8vw,20px) 18px}
+#q::placeholder{color:#7a6265;opacity:1}
+#say{min-height:26px;margin:8px 0 0;font-size:15px}
+#say .go{color:var(--plasma)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row+.row{margin-top:14px}
+.row>span{margin-inline-end:4px}
+.chip{min-height:40px;padding:6px 14px;border-radius:99px;border:1px solid #ffffff80;background:none;color:#fff;font-size:15px}
+.chip:hover{background:#ffffff1f}
+.chip[aria-pressed=true]{background:#fff;border-color:#fff;color:#8f0c1c;font-weight:700}
+#try .chip{font-family:var(--mono);font-size:14px;border-color:transparent;background:#00000033}
+#try .chip:hover{background:#00000055}
+.opt{display:inline-flex;gap:8px;align-items:center;min-height:40px;margin-inline-end:16px}
+.opt input{width:20px;height:20px;accent-color:var(--plasma)}
+.opt select{min-height:40px;border-radius:6px;border:1px solid #ffffff80;background:var(--field);color:#fff;padding:6px 10px;font-size:16px;max-width:200px}
+@media(max-width:640px){#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding:4px 16px;scrollbar-width:none}#try>*,#svc>*{flex:none}.row+.row{margin-top:8px}}
+</style>
+<header><div class="in">
+  <div class="top">
+    <svg viewBox="0 0 44 56" aria-hidden="true"><path d="M22 1C30 14 42 24 42 36a20 20 0 0 1-40 0C2 24 14 14 22 1Z" fill="#fff"/><path d="M11 36h20M24 28l8 8-8 8" fill="none" stroke="#a80f22" stroke-width="5"/></svg>
+    <div><h1>Hematype</h1><p>Search Blood’s standard library and official packages by type, services and failures.</p></div>
+  </div>
+  <input id="q" type="text" aria-label="Signature, name or words to search for" placeholder="str, str -> Vec<str>" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <p id="say" role="status">Loading the index…</p>
+  <div class="row" id="try"><span>Try</span></div>
+  <div class="row" id="svc"><span>My function declares</span></div>
+  <div class="row">
+    <label class="opt"><input type="checkbox" id="safe">Hide functions that can fail</label>
+    <label class="opt" for="scope">Look in <select id="scope"><option value="">everything</option></select></label>
+  </div>
+</div></header>
+
+<style>
+main{padding-block:10px 40px}
+details.r{border-bottom:1px solid var(--line)}
+details.r>summary{list-style:none;cursor:pointer;padding:16px 0;display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:4px 28px}
+details.r>summary::-webkit-details-marker{display:none}
+details.r>summary:hover .sig b{text-decoration:underline;text-underline-offset:4px}
+.sig{font-size:15.5px;line-height:1.6}
+.sig b{font-weight:700}
+.sig i{font-style:normal;color:var(--dim)}
+.sig em{font-style:normal;color:var(--red);font-weight:500}
+.sig mark{background:var(--hit);color:inherit;border-radius:3px;padding:1px 3px;margin:0 -1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.sum{grid-column:1;color:var(--dim);margin:0;max-width:78ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.fit{grid-column:2;grid-row:1/3;font-size:14px;color:var(--dim);text-align:end}
+.fit b{display:inline-block;background:var(--plasma);color:#1c0b0d;border-radius:3px;padding:1px 9px}
+.fit div+div{margin-top:4px}
+.more{background:var(--soft);border-radius:6px;padding:18px clamp(14px,2vw,24px);margin-bottom:18px}
+.more>p:first-child{margin-top:0;max-width:75ch}
+.copy{display:flex;gap:10px;align-items:start;margin:0 0 10px}
+.copy code{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:15px}
+.copy button,#next{min-height:44px;padding:8px 16px;border-radius:6px;border:0;background:var(--field);color:#fff;font-weight:700}
+dl{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 18px;margin:16px 0 0}
+dt{font-weight:700}dd{margin:0}
+dd ul{margin:4px 0 0;padding:0;list-style:none}dd li{margin-top:4px}
+dd code{font-size:15px}
+#next{margin-top:22px}
+#none{padding:36px 0;max-width:62ch}
+@media(max-width:760px){details.r>summary{grid-template-columns:minmax(0,1fr)}.fit{grid-column:1;grid-row:auto;text-align:start;display:flex;flex-wrap:wrap;gap:4px 14px}.fit div+div{margin:0}dl{grid-template-columns:minmax(0,1fr);gap:2px}dd{margin-bottom:12px}}
+</style>
+<main class="in">
+  <div id="list"></div>
+  <button id="next" hidden>Show more</button>
+</main>
+
+<style>
+.how{background:var(--soft);padding-block:clamp(30px,4vw,56px)}
+.how h2{font-size:clamp(24px,3vw,34px);margin-bottom:18px}
+.ask{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 40px}
+.ask div{border-top:1px solid var(--line);padding:14px 0}
+.ask .go{font:500 16px/1.4 var(--mono);overflow-wrap:anywhere;min-height:28px}
+.ask p{margin:4px 0 0;color:var(--dim)}
+footer{background:var(--field);color:#fff;padding-block:clamp(26px,3vw,44px)}
+footer .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 48px}
+footer h2{font-size:20px;margin-bottom:6px}footer p{margin:0}footer a{color:#fff}
+</style>
+<section class="how"><div class="in">
+  <h2>How to ask</h2>
+  <div class="ask" id="ask"></div>
+</div></section>
+<footer><div class="in">
+  <div><h2>Where it comes from</h2><p id="from">Signatures and docs are the Blood compiler’s own output.</p></div>
+  <div><h2>How it was checked</h2><p id="checked"></p></div>
+  <div><h2>Unofficial</h2><p>Not affiliated with the <a href="https://github.com/anomalyco/blood">Blood project</a>, whose docs are quoted under its MIT license. Blood is pre-alpha, so signatures change between releases.</p></div>
+</div></footer>
+
+<script src="engine.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const H = self.Hema;
+const START = 'str, str -> Vec<str>';
+const TRY = ['[u8] -> str', 'Vec<T>, (T -> bool) -> Vec<T>', 'str -> f64', 'Timestamp -> str', 'needs {Clock}', 'trim whitespace'];
+const SERVICES = [['Fs', 'std.sys.Fs'], ['Net', 'std.sys.Net'], ['Poll', 'std.sys.Poll'], ['Clock', 'std.sys.Clock'], ['Random', 'std.sys.Random'],
+  ['Env', 'std.sys.Env'], ['Process', 'std.sys.Process'], ['Stdio', 'std.sys.Stdio'], ['Tasks', 'std.tasks.Tasks']];
+const ASK = [
+  ['str -> u64', 'Arguments, an arrow, then the result. Owned buffers also match slices, since reads borrow.'],
+  ['mut Vec<T>, T', 'Leave out the arrow to ask what takes these. Single capitals stand for any type.'],
+  ['-> std.sys.SocketAddr', 'Start with the arrow to ask what makes one.'],
+  ['sort: [T]', 'Put a name before a colon to narrow by both.'],
+  ['str -> Vec<u8> fails {}', 'Braces limit what may go wrong. Empty braces mean it can’t fail.'],
+  ['str -> str needs {Fs, Env}', 'Lists the services you have. Functions that need others are left out.'],
+  ['parse date', 'Plain words search names and docs.'],
+  ['fn find(hay: str, needle: str) -> Option<u64> {', 'Paste a function you were about to write, to see whether it exists.'],
+];
+const PRE = /\bstd\.(Ordering|Option|Result|Atomic|Malformed|Mutex|NotFound|Shared|Box|Map|Set|Vec|Default|Eq|Hash|Ord|Clone|Copy|Discard|Portable|Shareable|Show|Storable)\b/g;
+const PAGE = 30;
+
+let items = [], env = {}, S = {}, byHash = new Map(), found = [], st = { q: START, svc: null, safe: false, scope: '', open: '', n: PAGE };
+const short = s => s.replace(PRE, '$1');
+const hashOf = n => n.replace(/_/g, '--').replace(/\./g, '-');
+
+// ---------- Drawing ----------
+
+const typeHtml = s => esc(short(s)).replace(/\b(mut|move|view|fails)\b(?= )/g, '<em>$1</em>');
+
+function sigHtml(x) {
+  const f = x.f, hit = new Set(x.map);
+  const cut = f.n.lastIndexOf('.') + 1;
+  const ps = f.p.map((p, i) => {
+    const t = `${p.m ? `<em>${p.m}</em> ` : ''}${esc(p.n)}: ${typeHtml(p.s)}${p.d !== undefined ? `<i> = ${esc(p.d.length > 28 ? '…' : p.d)}</i>` : ''}`;
+    return hit.has(i) ? `<mark>${t}</mark>` : t;
+  });
+  const ret = f.rs ? ` -&gt; ${x.ret ? `<mark>${typeHtml(f.rs)}</mark>` : typeHtml(f.rs)}` : '';
+  const row = (k, l) => (l.length ? ` <i>${k} {</i> ${l.map(n => esc(short(n))).join('<i>,</i> ')} <i>}</i>` : '');
+  return `<i>${esc(f.n.slice(0, cut))}</i><b>${esc(f.n.slice(cut))}</b>(${ps.join(', ')})${ret}${row('needs', f.e)}${row('fails', f.x)}`;
+}
+
+// A doc's [[Name]] is relative to where it was written. Without a function to show, it stays plain.
+function follow(name, f) {
+  for (let ns = f.n; ; ns = ns.slice(0, ns.lastIndexOf('.'))) {
+    const n = ns.includes('.') ? ns.slice(0, ns.lastIndexOf('.')) + '.' + name : name;
+    if (owners.has(n)) return n + '.';
+    if (byHash.has(hashOf(n))) return n;
+    if (made.has(n)) return '-> ' + n;
+    if (taken.has(n)) return n + ' -> _';
+    if (!ns.includes('.')) return '';
+  }
+}
+const docHtml = (d, f) => esc(d)
+  .replace(/\[\[([\w.#]+)\]\]/g, (_, n) => { const q = follow(n, f); return q ? `<button class="go" data-q="${esc(q)}">${n}</button>` : `<code>${n}</code>`; })
+  .replace(/`([^`]+)`/g, '<code>$1</code>');
+const firstSentence = d => { const m = /^.{24,}?\.(?=\s|$)/s.exec(d); return (m ? m[0] : d).replace(/:\s*$/, '.'); };
+const plain = d => esc(firstSentence(d).replace(/\[\[|\]\]/g, '')).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+function fitHtml(x) {
+  const out = [];
+  if (x.typed && x.fit < 0.3 && !x.why.length) out.push('<div><b>Fits as is</b></div>');
+  x.why.forEach(w => out.push(`<div>${esc(short(w))}</div>`));
+  if (x.f.pkg !== 'std') out.push(`<div>in ${esc(x.f.pkg)}</div>`);
+  return out.join('');
+}
+
+const copyRow = t => `<div class="copy"><code>${esc(t)}</code><button data-copy="${esc(t)}">Copy</button></div>`;
+
+function moreHtml(f) {
+  const L = [];
+  const dd = (k, v) => L.push(`<dt>${k}</dt><dd>${v}</dd>`);
+  if (f.g.length) {
+    const b = f.g.filter(g => g[1]);
+    if (b.length) dd('Type limits', b.map(([n, x]) => `<code>${esc(n)}: ${esc(short(x))}</code>`).join('<br>'));
+  }
+  if (f.e.length) dd('Services', f.e.map(n => {
+    const s = (S.services || {})[n];
+    if (!s) return `<code>${esc(n)}</code>`;
+    const layers = s.l.filter(l => l.o === f.pkg || l.o === 'std' || n.startsWith(l.o));
+    return `<code>${esc(n)}</code>${s.host ? ', part of <code>std.sys.Host</code>' : ''}${s.def ? `, by default <code>${esc(s.def)}</code>` : ''}` +
+      (layers.length ? `<ul>${layers.slice(0, 6).map(l => `<li><code>provide { ${esc(l.n + (l.a === '()' ? '' : l.a))} }</code>${l.d ? ' ' + plain(l.d) : ''}</li>`).join('')}</ul>` : '');
+  }).join('<br>'));
+  const errs = f.x.filter(x => !f.gen.has(x));
+  if (errs.length) dd('Failures', errs.map(x => `<code>${esc(short(x))}</code>`).join(', ') + '. Pass on with <code>?</code>, or give a fallback with <code>??</code>.');
+  else if (f.x.length) dd('Failures', 'Only what the closure you pass can fail with.');
+  if (f.tail2) dd('Conditions', `<code>${esc(f.tail2)}</code>`);
+  if (f.pkg !== 'std') {
+    const p = (S.pkgs || {})[f.pkg] || {};
+    dd('Package', copyRow(`blood pkg add ${f.pkg}${p.flags ? ' ' + p.flags : ''}`) + (p.grants ? `Its own dependencies also need ${p.grants === 1 ? 'a <code>Grant</code> line' : p.grants + ' <code>Grant</code> lines'}, which the command prints.` : ''));
+  }
+  // Types worth following: named ones that are neither scalars nor in the prelude.
+  const names = t => { const o = []; H.mapType(t, x => { if (x.n.includes('.') && !short(x.n).match(/^[A-Z]\w*$/)) o.push(x.n); return x; }); return o; };
+  const takes = [...new Set(f.p.flatMap(p => names(p.t)))].slice(0, 4), gives = f.r ? [...new Set(names(f.r))].slice(0, 2) : [];
+  const own = f.n.slice(0, f.n.lastIndexOf('.'));
+  const next = [
+    ...takes.filter(n => made.has(n)).map(n => `<button class="go" data-q="-&gt; ${esc(n)}">What makes a ${esc(H.last(n))}</button>`),
+    ...gives.filter(n => taken.has(n)).map(n => `<button class="go" data-q="${esc(n)} -&gt; _">What takes a ${esc(H.last(n))}</button>`),
+    `<button class="go" data-q="${esc(own)}.">More in ${esc(own)}</button>`];
+  dd('Next', next.join('<br>'));
+  dd('Source', `<a href="https://github.com/anomalyco/blood/blob/v${esc(S.version)}/${esc(f.file)}#L${f.line}">${esc(f.file)}, line ${f.line}</a>`);
+  return `${f.d ? `<p>${docHtml(f.d, f)}</p>` : '<p>This function has no doc comment.</p>'}${copyRow(H.callText(f))}<dl>${L.join('')}</dl>`;
+}
+
+function rowHtml(x, i) {
+  const open = st.open === x.f.n;
+  return `<details class="r" data-i="${i}"${open ? ' open' : ''}><summary><div class="sig">${sigHtml(x)}</div>${x.f.d ? `<p class="sum">${plain(x.f.d)}</p>` : ''}<div class="fit">${fitHtml(x)}</div></summary>${open ? `<div class="more">${moreHtml(x.f)}</div>` : ''}</details>`;
+}
+
+// ---------- Searching ----------
+
+let typeNames = [];
+// Types that some function returns, types that some function reads, and names with functions under them.
+const made = new Set(), taken = new Set(), owners = new Set();
+function run() {
+  if (!items.length) return;
+  save();
+  const text = st.q.trim();
+  let q;
+  try { q = H.parseQuery(text); } catch (e) { $('say').textContent = `${e.message}. Showing the last complete search.`; return; }
+  const bad = H.unknownTypes(q, typeNames);
+  if (bad.length) {
+    const near = H.nearest(bad[0], typeNames);
+    const to = near && short(near);
+    found = [];
+    $('say').innerHTML = `No type is named ${esc(bad[0])}.` + (near ? ` <button class="go" data-q="${esc(st.q.replace(new RegExp('\\b' + bad[0].replace(/\./g, '\\.') + '\\b', 'g'), to))}">Search for ${esc(to)}</button>` : '');
+    draw(q);
+    return;
+  }
+  const scope = st.scope;
+  found = H.search(q, items, env, { have: st.svc, safe: st.safe, scope: scope ? f => f.pkg === scope : null });
+  if (q.ret) found.forEach(x => (x.ret = !!x.f.rs));
+  const n = found.length;
+  $('say').textContent = !text ? `${n.toLocaleString('en')} functions. Type a signature, a name or a few words.`
+    : `${n.toLocaleString('en')} ${n === 1 ? 'function fits' : 'functions fit'}${n > 1 ? ', closest first' : ''}.`;
+  draw(q);
+}
+
+function draw(q) {
+  const shown = found.slice(0, st.n);
+  if (shown.length) $('list').innerHTML = shown.map(rowHtml).join('');
+  else {
+    const tips = [];
+    if (q.args && q.args.length > 1) tips.push('Drop an argument.');
+    if (q.ret && q.args) tips.push('Leave the result as <code>_</code> to see what takes these arguments.');
+    if (st.svc || q.needs) tips.push('Allow more services.');
+    if (st.safe || q.fails) tips.push('Allow functions that can fail. Many of Blood’s conversions fail in place of returning an <code>Option</code>.');
+    if (st.scope) tips.push(`Look beyond ${esc(st.scope)}.`);
+    $('list').innerHTML = `<div id="none"><h2>Nothing fits</h2><p>${tips.join(' ') || 'Try fewer or shorter words.'}</p></div>`;
+  }
+  $('next').hidden = found.length <= st.n;
+}
+
+let timer;
+const later = () => { clearTimeout(timer); timer = setTimeout(run, 70); };
+const ask = q => { st.q = $('q').value = q; st.n = PAGE; st.open = ''; run(); };
+const save = () => { try { localStorage.setItem('hematype', JSON.stringify({ q: st.q, svc: st.svc, safe: st.safe, scope: st.scope })); } catch {} };
+
+function controls() {
+  $('q').value = st.q;
+  $('safe').checked = st.safe;
+  $('scope').value = st.scope;
+  $('svc').querySelectorAll('button').forEach(b => {
+    const v = b.dataset.s;
+    b.setAttribute('aria-pressed', v === 'any' ? !st.svc : v === 'none' ? !!st.svc && !st.svc.length : !!st.svc && st.svc.includes(v));
+  });
+}
+
+// ---------- Events ----------
+
+$('try').insertAdjacentHTML('beforeend', TRY.map(t => `<button class="chip" data-q="${esc(t)}">${esc(t)}</button>`).join(''));
+$('svc').insertAdjacentHTML('beforeend', [['any services', 'any'], ['no services', 'none'], ...SERVICES].map(([t, v]) => `<button class="chip" data-s="${v}" aria-pressed="false">${t}</button>`).join(''));
+$('ask').innerHTML = ASK.map(([q, t]) => `<div><button class="go" data-q="${esc(q)}">${esc(q)}</button><p>${esc(t)}</p></div>`).join('');
+
+$('q').addEventListener('input', () => { st.q = $('q').value; st.n = PAGE; st.open = ''; later(); });
+$('safe').addEventListener('change', () => { st.safe = $('safe').checked; st.n = PAGE; run(); });
+$('scope').addEventListener('change', () => { st.scope = $('scope').value; st.n = PAGE; run(); });
+$('svc').addEventListener('click', e => {
+  const v = e.target.dataset.s;
+  if (!v) return;
+  if (v === 'any') st.svc = null;
+  else if (v === 'none') st.svc = [];
+  else { const s = new Set(st.svc || []); s.has(v) ? s.delete(v) : s.add(v); st.svc = s.size ? [...s] : null; }
+  st.n = PAGE; controls(); run();
+});
+$('next').addEventListener('click', () => {
+  const at = st.n;
+  st.n += PAGE;
+  $('list').insertAdjacentHTML('beforeend', found.slice(at, st.n).map((x, i) => rowHtml(x, at + i)).join(''));
+  $('next').hidden = found.length <= st.n;
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.q) { ask(b.dataset.q); $('q').focus({ preventScroll: true }); scrollTo({ top: 0 }); }
+  if (b.dataset.copy) {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = 'Selected'; }
+    setTimeout(() => (b.textContent = 'Copy'), 1400);
+  }
+});
+$('list').addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d.matches('details.r')) return;
+  const x = found[+d.dataset.i];
+  if (!x) return;
+  if (d.open) {
+    if (!d.querySelector('.more')) d.insertAdjacentHTML('beforeend', `<div class="more">${moreHtml(x.f)}</div>`);
+    st.open = x.f.n;
+    try { history.replaceState(null, '', '#' + hashOf(x.f.n)); } catch {}
+  } else if (st.open === x.f.n) st.open = '';
+}, true);
+document.addEventListener('keydown', e => {
+  const t = document.activeElement;
+  if (e.key === '/' && !/INPUT|SELECT/.test(t.tagName)) { e.preventDefault(); $('q').focus(); $('q').select(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const all = [...$('list').querySelectorAll('summary')], i = all.indexOf(t);
+    if (i < 0 && !(t === $('q') && e.key === 'ArrowDown')) return;
+    e.preventDefault();
+    (i === 0 && e.key === 'ArrowUp' ? $('q') : all[i + (e.key === 'ArrowDown' ? 1 : -1)] || t).focus();
+  }
+});
+const openHash = () => {
+  const n = byHash.get(location.hash.slice(1));
+  if (!n || n === st.open) return false;
+  Object.assign(st, { q: n, open: n, svc: null, safe: false, scope: '', n: PAGE });
+  controls(); run();
+  return true;
+};
+addEventListener('hashchange', openHash);
+
+// ---------- Start ----------
+
+async function load(url, seen) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url);
+  if (!r.body || !seen) return r.json();
+  const parts = [], rd = r.body.getReader();
+  let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); seen(n += value.length); }
+  return JSON.parse(await new Blob(parts).text());
+}
+
+async function start(kept) {
+  try {
+    const old = JSON.parse(localStorage.getItem('hematype') || 'null');
+    if (old && typeof old.q === 'string') Object.assign(st, old);
+  } catch {}
+  if (kept && kept.st) Object.assign(st, kept.st);
+  controls();
+  try {
+    S = await load('services.json');
+    const all = (S.bytes / 1e6).toFixed(1);
+    const recs = await load('index.json', n => ($('say').textContent = `Loading the index, ${(n / 1e6).toFixed(1)} of ${all} MB`));
+    const cache = new Map();
+    items = recs.map(r => H.hydrate(r, cache));
+  } catch { $('say').textContent = 'The index didn’t load. Check your connection and reload the page.'; return; }
+  env = { impls: S.impls, refined: Object.fromEntries(Object.entries(S.refined).map(([k, v]) => [k, { k: 'p', n: v, a: [] }])) };
+  typeNames = [...S.types, 'buf', 'simd', ...Object.keys(S.services)];
+  items.forEach(f => {
+    byHash.set(hashOf(f.n), f.n);
+    owners.add(f.n.slice(0, f.n.lastIndexOf('.')));
+    if (f.r) H.mapType(f.r, x => (made.add(x.n), x));
+    f.p.forEach(p => H.mapType(p.t, x => (taken.add(x.n), x)));
+  });
+  const count = {};
+  items.forEach(f => (count[f.pkg] = (count[f.pkg] || 0) + 1));
+  $('scope').insertAdjacentHTML('beforeend', Object.keys(count).sort((a, b) => (a === 'std' ? -1 : b === 'std' ? 1 : a < b ? -1 : 1)).map(p => `<option value="${esc(p)}">${esc(p)} (${count[p].toLocaleString('en')})</option>`).join(''));
+  const c = S.checked;
+  $('from').textContent = `${items.length.toLocaleString('en')} functions from std and ${Object.keys(count).length - 1} packages, as the Blood ${S.version} compiler prints them. Left out: names marked internal, std.rt, C exports, packages a project can’t fetch, and items without pub, which Blood plans to make private.`;
+  if (c) $('checked').innerHTML = `A call to each of ${c.calls.toLocaleString('en')} functions was written from this index alone and given to the Blood ${S.version} compiler. It accepted ${(100 * c.ok / c.calls).toFixed(1)}%. The rest have limits that a signature doesn’t show, such as number-only type parameters. Functions with <code>requires</code> conditions weren’t part of this check.`;
+  if (!st.scope || !count[st.scope]) st.scope = '';
+  controls();
+  if (!openHash()) run();
+}
+const hot = window.claude?.hot;
+hot?.snapshot(() => ({ st }));
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
