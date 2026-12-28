@@ -1,5 +1,5 @@
 {
-  "tagline": "按类型、服务和失败查找 Blood 函数。",
+  "tagline": "按类型、服务和失败查找 Blood 编程语言的函数。",
   "count.all": "共 {0} 个函数",
   "count.one": "1 个匹配",
   "count.many": "{0} 个匹配，最接近的在前",
@@ -57,6 +57,11 @@
   "ask.words": "名称和文档（英文）中的单词。",
   "ask.paste": "查一查你准备写的函数是否已经存在。",
 
+  "web.title": "Hematype：Blood 语言（blood-lang）函数搜索",
+  "web.about": "按类型签名、名称或说明，在 Blood 编程语言的标准库和包中查找函数。输入 str -> u64，即可看到匹配的函数及其文档、源码和调用写法。",
+  "web.browse": "全部函数",
+  "web.browse.text": "按命名空间列出，附签名和文档。",
+  "web.browse.go": "浏览标准库和包",
   "web.loading": "正在加载索引",
   "web.failed": "索引加载失败。请检查网络连接并重新加载页面。",
   "web.kept": "显示的是上一次完整搜索的结果。",

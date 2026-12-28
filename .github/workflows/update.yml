@@ -7,7 +7,7 @@ on:
     - cron: '47 23 * * 0'
   push:
     branches: [main]
-    paths: ['site/**', 'build/text.mjs', '.github/workflows/update.yml']
+    paths: ['site/**', 'build/publish.mjs', '.github/workflows/update.yml']
   workflow_dispatch:
 
 permissions:
@@ -60,12 +60,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Write llms.txt and the plain-text lists
-        run: node build/text.mjs
+      - name: Build the pages for search engines and AI assistants
+        run: node build/publish.mjs public
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: public
       - id: pages
         uses: actions/deploy-pages@v5
 

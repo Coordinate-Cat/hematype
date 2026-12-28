@@ -2,5 +2,4 @@
 refresh.log
 cli/data.blood
 cli/hematype
-site/api/
-site/llms.txt
+public/

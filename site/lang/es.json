@@ -1,5 +1,5 @@
 {
-  "tagline": "Busca funciones de Blood por tipo, servicios y fallos.",
+  "tagline": "Busca funciones del lenguaje de programación Blood por tipo, servicios y fallos.",
   "count.all": "{0} funciones",
   "count.one": "1 coincidencia",
   "count.many": "{0} coincidencias, primero las más cercanas",
@@ -57,6 +57,11 @@
   "ask.words": "Palabras de los nombres y la documentación (en inglés).",
   "ask.paste": "Una función que ibas a escribir, para ver si ya existe.",
 
+  "web.title": "Hematype: buscador de funciones del lenguaje Blood (blood-lang)",
+  "web.about": "Encuentra funciones de la biblioteca estándar y los paquetes del lenguaje de programación Blood por firma de tipos, nombre o descripción. Escribe str -> u64 y verás cada coincidencia con su documentación, su código y la llamada.",
+  "web.browse": "Todas las funciones",
+  "web.browse.text": "Listas por espacio de nombres, con firmas y documentación.",
+  "web.browse.go": "Ver la biblioteca estándar y los paquetes",
   "web.loading": "Cargando el índice",
   "web.failed": "No se pudo cargar el índice. Comprueba la conexión y recarga la página.",
   "web.kept": "Se muestra la última búsqueda completa.",

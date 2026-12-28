@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Hematype signature search</title>
+<title>Hematype: Blood language (blood-lang) function search</title>
 <meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, and draws each one as a box-drawing figure with its docs, a call to copy and a source link. In English, Japanese, Chinese, Korean and Spanish. Fetching the page shows no results: programs read llms.txt beside it. Red and white, styled like a terminal. Similar to Hoogle for Haskell.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="alternate" type="text/plain" title="For AI assistants and other programs" href="https://coordinate-cat.github.io/hematype/llms.txt">
@@ -17,6 +17,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "JetBrains Mon
 h1,h2,p,pre,ul,ol,dl,dd{margin:0;padding:0}ul,ol{list-style:none}
 h2{font-size:inherit;font-weight:700}
 button,select,input,code,pre{font:inherit;color:inherit}
+/* For screen readers and search engines. The picture above it says the name to everyone else. */
+.off{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The published page holds its text in one language until the visitor's is loaded. */
+.wait [data-t]{visibility:hidden}
 [hidden]{display:none!important}
 button{cursor:pointer;background:none;border:0;padding:0;text-align:start}
 a,.go{color:var(--red);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
@@ -66,7 +70,7 @@ select{min-height:40px;border:1px solid #ffffff80;border-radius:0;background:var
 <header><div class="in">
   <div class="top">
     <pre class="art drop" id="drop" aria-hidden="true"></pre>
-    <div><h1 aria-label="Hematype"><span class="art" id="word" aria-hidden="true"></span></h1><p data-t="tagline"></p><p id="draft" hidden><span data-t="draft"></span> <a data-t="draft.fix"></a></p></div>
+    <div><h1><span class="art" id="word" aria-hidden="true"></span><span class="off" data-t="web.title"></span></h1><p data-t="tagline"></p><p id="draft" hidden><span data-t="draft"></span> <a data-t="draft.fix"></a></p></div>
     <label><select id="lang" data-label="web.language"></select></label>
   </div>
   <div class="ask1"><span aria-hidden="true">&gt;</span><input id="q" type="text" data-label="web.search" placeholder="str, str -> Vec<str>" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
@@ -142,7 +146,10 @@ footer h2{margin-bottom:4px}footer a{color:#fff}
     <section class="box" id="cli"><h2 data-t="web.cli"></h2><p data-t="web.cli.text"></p><div id="install"></div><p><a href="https://github.com/Coordinate-Cat/hematype#in-your-terminal" data-t="web.cli.more"></a></p></section>
     <section class="box" id="claude"><h2 data-t="web.claude"></h2><p data-t="web.claude.text"></p><div id="plugin"></div></section>
   </div>
-  <section class="box"><h2 data-t="web.ask"></h2><ul id="asks"></ul></section>
+  <div>
+    <section class="box"><h2 data-t="web.ask"></h2><ul id="asks"></ul></section>
+    <section class="box"><h2 data-t="web.browse"></h2><p data-t="web.browse.text"></p><p><a id="all" href="https://coordinate-cat.github.io/hematype/api/" data-t="web.browse.go"></a></p></section>
+  </div>
 </section>
 <footer><div class="in">
   <div><h2 data-t="web.from"></h2><p id="from"></p></div>
@@ -176,12 +183,14 @@ const hashOf = n => n.replace(/_/g, '--').replace(/\./g, '-');
 // ---------- Languages ----------
 
 // Every message is in lang/*.json. A key that a language lacks shows in English.
+// build/publish.mjs also writes one page per language, such as ja/, which says so in data-lang.
+const page = document.documentElement.dataset, UP = page.lang ? '../' : '';
 let langs = { en: 'English' }, base = {}, words = {};
 const T = (key, ...a) => (words[key] ?? base[key] ?? key).replace(/\{(\d)\}/g, (_, i) => a[i] ?? '');
 const num = n => n.toLocaleString(st.lang || 'en');
 
 function pickLang() {
-  const asked = [new URLSearchParams(location.search).get('lang'), st.lang, ...(navigator.languages || [])].filter(Boolean);
+  const asked = [new URLSearchParams(location.search).get('lang'), page.lang, st.lang, ...(navigator.languages || [])].filter(Boolean);
   for (const a of asked) for (const l of Object.keys(langs)) if (a.toLowerCase() === l.toLowerCase() || a.toLowerCase().split('-')[0] === l.toLowerCase()) return l;
   return 'en';
 }
@@ -375,7 +384,11 @@ $('scope').innerHTML = '<option value=""></option>';
 $('q').addEventListener('input', () => { st.q = $('q').value; st.n = PAGE; st.open = ''; later(); });
 $('safe').addEventListener('change', () => { st.safe = $('safe').checked; st.n = PAGE; run(); });
 $('scope').addEventListener('change', () => { st.scope = $('scope').value; st.n = PAGE; run(); });
-$('lang').addEventListener('change', async () => { await setLang($('lang').value); save(); run(); });
+$('lang').addEventListener('change', async () => {
+  const l = $('lang').value;
+  await setLang(l); save(); run();
+  if (page.lang && l !== page.lang) location.href = UP + '?lang=' + l;
+});
 $('svc').addEventListener('click', e => {
   const v = e.target.dataset.s;
   if (!v) return;
@@ -443,7 +456,7 @@ addEventListener('hashchange', openHash);
 // ---------- Start ----------
 
 async function load(url, seen) {
-  const r = await fetch(url);
+  const r = await fetch(UP + url);
   if (!r.ok) throw new Error(url);
   if (!r.body || !seen) return r.json();
   const parts = [], rd = r.body.getReader();
@@ -463,6 +476,7 @@ async function start(kept) {
   try { [langs, base] = await Promise.all([load('lang/list.json'), load('lang/en.json')]); } catch {}
   $('lang').innerHTML = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}" lang="${esc(k)}">${esc(v)}</option>`).join('');
   await setLang(pickLang());
+  document.documentElement.classList.remove('wait');
   controls();
   try {
     S = await load('services.json');

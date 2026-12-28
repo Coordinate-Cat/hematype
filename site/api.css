@@ -1,0 +1,22 @@
+/* The lists of functions, in the look of the search page. */
+@font-face{font-family:"JetBrains Mono";src:url(font/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fffdfc,#14090a);--ink:light-dark(#1c0b0d,#f7e9e7);--dim:light-dark(#6b5154,#bd9d9c);--field:light-dark(#a80f22,#6d0815);--line:light-dark(#d9a9a8,#6b2f31);--red:light-dark(#a80f22,#ff8a86)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+header,footer{background:var(--field);color:#fff;padding:14px max(16px,3vw)}
+header a,footer a{color:#fff}header a{margin-inline-end:20px;display:inline-block;padding-block:6px}
+header p,footer p{margin:0}
+main{max-width:1100px;margin:auto;padding:26px max(16px,3vw) 50px}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.15;margin:0 0 12px}
+main>h2{margin:34px 0 10px;font-size:20px}
+a{color:var(--red);text-underline-offset:3px}
+nav{border:1px solid var(--line);padding:12px 16px;margin:22px 0 30px;max-height:260px;overflow:auto}
+nav a{display:inline-block;margin-inline-end:16px;padding-block:3px}
+section{border:1px solid var(--line);padding:0 16px 8px;margin-top:32px;content-visibility:auto;contain-intrinsic-size:auto 170px}
+section h2{font-size:15px;font-weight:400;margin:12px 0 8px;color:var(--dim)}section h2 b{color:var(--ink)}
+section:target{border-color:var(--red);outline:1px solid var(--red)}
+pre{font:inherit;line-height:1.45;margin:0;white-space:pre-wrap}pre i{font-style:normal;color:var(--red)}
+section p{margin:10px 0;max-width:80ch}section p:last-child a{margin-inline-end:18px}
+code{font:inherit;font-weight:700}
+ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px 26px}
+small{color:var(--dim);font-size:13.5px}

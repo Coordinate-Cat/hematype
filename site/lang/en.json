@@ -1,5 +1,5 @@
 {
-  "tagline": "Search Blood’s functions by type, services and failures.",
+  "tagline": "Search the Blood programming language’s functions by type, services and failures.",
   "count.all": "{0} functions",
   "count.one": "1 fits",
   "count.many": "{0} fit, closest first",
@@ -57,6 +57,11 @@
   "ask.words": "Words in names and docs.",
   "ask.paste": "A function you were about to write, to see whether it exists.",
 
+  "web.title": "Hematype: Blood language (blood-lang) function search",
+  "web.about": "Find functions in the Blood programming language’s standard library and packages by type signature, name or description. Type str -> u64 and see every match with its docs, source and the call to write.",
+  "web.browse": "Every function",
+  "web.browse.text": "Lists by namespace, with signatures and docs.",
+  "web.browse.go": "Browse the standard library and packages",
   "web.loading": "Loading the index",
   "web.failed": "The index didn’t load. Check your connection and reload the page.",
   "web.kept": "Showing the last complete search.",

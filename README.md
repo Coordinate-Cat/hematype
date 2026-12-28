@@ -1,6 +1,6 @@
 # Hematype
 
-Finds functions in the [Blood](https://github.com/anomalyco/blood) standard library and official packages by type, services (`needs`) and failures (`fails`). Unofficial.
+Finds functions in the standard library and official packages of the [Blood](https://github.com/anomalyco/blood) programming language (blood-lang) by type, services (`needs`) and failures (`fails`). Unofficial.
 
 **Try it: https://coordinate-cat.github.io/hematype/**
 
@@ -66,7 +66,7 @@ To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate 
 | `build/refresh.sh` | Rebuilds both for one Blood release |
 | `build/get-blood.sh` | Fetches one compiler release and checks its SHA-256 |
 | `plugin/`, `.claude-plugin/` | The Claude Code plugin |
-| `build/text.mjs` | Writes `site/llms.txt` and `site/api/`, when the site is published |
+| `build/publish.mjs` | Builds what is published: `site/`, a page per language, pages and plain-text lists of every function, `llms.txt` and a sitemap |
 | `cli/` | The command line tool, in Blood |
 | `build/cli.sh`, `build/pack.mjs` | Build it, with the index and the messages inside |
 | `build/build.mjs` | Turns the compiler's output into the index |
@@ -75,7 +75,7 @@ To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate 
 
 ## Publishing
 
-`.github/workflows/update.yml` looks for a new Blood release every Monday at about 9:00 in Japan, rebuilds the index, commits it and publishes `site/` to GitHub Pages. In the repository's Settings, under Pages, set the source to GitHub Actions once. Run it by hand from the Actions tab.
+`.github/workflows/update.yml` looks for a new Blood release every Monday at about 9:00 in Japan, rebuilds the index, commits it and publishes the site to GitHub Pages. In the repository's Settings, under Pages, set the source to GitHub Actions once. Run it by hand from the Actions tab.
 
 `.github/workflows/cli.yml` builds and tests the command line tool on each platform. It makes a release when there is a new version of the index, or of the tool in `cli/package.blood` and `cli/main.blood`.
 
