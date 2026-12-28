@@ -4,6 +4,10 @@ jobs:
   a:
     runs-on: windows-latest
     steps:
+      - uses: actions/checkout@v7
       - shell: pwsh
         run: |
-          & "$env:ProgramFiles/Git/bin/bash.exe" -c 'echo "$PSModulePath"; powershell.exe -NoProfile -Command "irm https://coordinate-cat.github.io/hematype/install.ps1 | iex"; echo plain $?; env -u PSModulePath powershell.exe -NoProfile -Command "irm https://coordinate-cat.github.io/hematype/install.ps1 | iex"; echo unset $?'
+          & "$env:ProgramFiles/Git/bin/bash.exe" -c 'powershell.exe -NoProfile -Command "Get-Content -Raw site/install.ps1 | iex"; echo plain $?; "$LOCALAPPDATA/Programs/hematype/hematype.exe" --version'
+          (Get-Content -Raw site/install.ps1).Replace('.exe''
+              $tmp','x') | Out-Null
+          $bad = (Get-Content -Raw site/install.ps1).Replace('if ($got', '$got = "0"; if ($got'); try { $bad | iex; 'BAD: installed' } catch { "refused: $_" }
