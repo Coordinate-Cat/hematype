@@ -17,7 +17,9 @@
         Invoke-WebRequest -UseBasicParsing "$base/$file" -OutFile "$tmp\$file"
         Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile "$tmp\SHA256SUMS"
         $want = (Select-String -Path "$tmp\SHA256SUMS" -Pattern "^(\w{64})  $([regex]::Escape($file))$").Matches[0].Groups[1].Value
-        if ((Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash -ne $want) { throw 'The download is damaged. Nothing was installed.' }
+        # Get-FileHash is missing when Windows PowerShell was started from a shell that PowerShell 7 started.
+        $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$tmp\$file"))) -replace '-'
+        if ($got -ne $want) { throw 'The download is damaged. Nothing was installed.' }
         New-Item -ItemType Directory -Force $dir | Out-Null
         Move-Item -Force "$tmp\$file" (Join-Path $dir 'hematype.exe')
     } finally { Remove-Item -Recurse -Force $tmp }

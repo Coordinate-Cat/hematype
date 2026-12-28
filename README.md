@@ -28,7 +28,7 @@ macOS 15 or newer, and Linux:
 
     curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh
 
-Windows 10 or 11, in PowerShell. It runs without WSL:
+Windows 10 or 11, in PowerShell. It runs without WSL. In Git Bash, use the line above instead:
 
     irm https://coordinate-cat.github.io/hematype/install.ps1 | iex
 

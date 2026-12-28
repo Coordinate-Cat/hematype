@@ -11,6 +11,7 @@ on:
       - 'site/services.json'
       - 'site/lang/**'
       - 'test/**'
+      - 'site/install.*'
       - 'build/cli.sh'
       - 'build/pack.mjs'
       - 'build/get-blood.sh'
@@ -138,3 +139,10 @@ jobs:
           hematype --json -n 1 "str -> u64"
           if ($LASTEXITCODE) { exit 1 }
           if (([Environment]::GetEnvironmentVariable('Path', 'User') -split 'Programs.hematype').Count -ne 2) { throw 'in PATH more than once' }
+      - if: runner.os == 'Windows'
+        name: Git Bash, started by PowerShell 7
+        shell: pwsh
+        run: |
+          Remove-Item "$env:LOCALAPPDATA/Programs/hematype/hematype.exe"
+          & "$env:ProgramFiles/Git/bin/bash.exe" -c 'sh site/install.sh && "$LOCALAPPDATA/Programs/hematype/hematype.exe" -n 1 "str -> u64"'
+          if ($LASTEXITCODE) { exit 1 }

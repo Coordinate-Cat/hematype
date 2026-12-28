@@ -11,7 +11,11 @@ main() {
     'Linux aarch64' | 'Linux arm64') file=hematype-linux-arm64 ;;
     'Darwin arm64') file=hematype-macos-arm64 ;;
     'Darwin x86_64') file=hematype-macos-x86_64 ;;
-    MINGW* | MSYS* | CYGWIN*) echo 'hematype: on Windows, run this in PowerShell: irm https://coordinate-cat.github.io/hematype/install.ps1 | iex' >&2; exit 1 ;;
+    # Git Bash, which is also what Claude Code runs commands in on Windows.
+    MINGW* | MSYS* | CYGWIN*)
+      # PowerShell 7 leaves a PSModulePath behind that keeps Windows PowerShell from finding its own commands.
+      env -u PSModulePath powershell.exe -NoProfile -Command 'irm https://coordinate-cat.github.io/hematype/install.ps1 | iex' < /dev/null
+      exit ;;
     *) echo "hematype: no program for $(uname -sm) yet. The page works anywhere: https://coordinate-cat.github.io/hematype/" >&2; exit 1 ;;
   esac
   if [ "$(uname -s)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 15 ]; then
