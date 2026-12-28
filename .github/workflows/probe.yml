@@ -1,0 +1,9 @@
+name: Probe
+on: push
+jobs:
+  a:
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        run: |
+          & "$env:ProgramFiles/Git/bin/bash.exe" -c 'echo "$PSModulePath"; powershell.exe -NoProfile -Command "irm https://coordinate-cat.github.io/hematype/install.ps1 | iex"; echo plain $?; env -u PSModulePath powershell.exe -NoProfile -Command "irm https://coordinate-cat.github.io/hematype/install.ps1 | iex"; echo unset $?'
