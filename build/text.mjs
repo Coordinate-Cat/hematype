@@ -37,6 +37,15 @@ for (const [pkg, list] of Map.groupBy(items, f => f.pkg)) {
   if (pkg !== 'std') { put(pkg, list, pkg.split('.').length); continue; }
   for (const [n, l] of Map.groupBy(list, f => f.n.split('.').slice(0, f.n.split('.').length > 2 ? 2 : 1).join('.'))) put(n, l, n.split('.').length);
 }
+// std.Json and std.json would be one file on a disk that ignores case, so they share one everywhere.
+for (const same of Map.groupBy(files, f => f.name.toLowerCase()).values()) {
+  for (const f of same.slice(1)) {
+    files.splice(files.indexOf(f), 1);
+    same[0].also = f.name;
+    same[0].list = same[0].list.concat(f.list);
+    same[0].text += f.text;
+  }
+}
 files.sort((a, b) => (b.name.startsWith('std') - a.name.startsWith('std')) || (a.name < b.name ? -1 : 1));
 
 fs.rmSync(new URL('site/api', root), { recursive: true, force: true });
@@ -46,7 +55,7 @@ for (const { name, list, text } of files) {
   fs.writeFileSync(new URL(`site/api/${name}.txt`, root),
     `# ${name}, Blood ${S.version}\n` + (pkg === 'std' ? '' : `# Add it with: blood pkg add ${pkg}${p?.flags ? ' ' + p.flags : ''}\n`) + '\n' + text);
 }
-const link = f => `- [${f.name}](${HOME}api/${f.name}.txt): ${f.list.length} function${f.list.length === 1 ? '' : 's'}`;
+const link = f => `- [${f.name}](${HOME}api/${f.name}.txt)${f.also ? ` with ${f.also}` : ''}: ${f.list.length} function${f.list.length === 1 ? '' : 's'}`;
 fs.writeFileSync(new URL('site/llms.txt', root), `# Hematype
 
 > Finds functions in the Blood programming language's standard library and official packages by type, required services (\`needs\`) and failures (\`fails\`). Unofficial. This index holds ${items.length} functions of Blood ${S.version}.

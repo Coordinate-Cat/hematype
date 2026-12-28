@@ -12,6 +12,7 @@ test('plain text', () => {
   for (const f of files) for (const l of fs.readFileSync(new URL('site/api/' + f, root), 'utf8').split('\n')) if (/^[\w.]+[<(]/.test(l)) names.push(l.match(/^[\w.]+/)[0]);
   const want = JSON.parse(fs.readFileSync(new URL('site/index.json', root), 'utf8')).map(f => f.n);
   assert.deepEqual(names.sort(), want.sort());
+  assert.equal(new Set(files.map(f => f.toLowerCase())).size, files.length);
   const links = [...fs.readFileSync(new URL('site/llms.txt', root), 'utf8').matchAll(/\/api\/(.*?)\)/g)].map(m => m[1]);
   assert.deepEqual(links.sort(), files.sort());
 });
