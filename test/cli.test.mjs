@@ -99,3 +99,10 @@ test('the same version as the package', () => {
   const pkg = fs.readFileSync(new URL('../cli/package.blood', import.meta.url), 'utf8').match(/version: "(.*?)"/)[1];
   assert.equal(run(['--version']).stdout, `hematype ${pkg}, index of Blood ${S.version}\n`);
 });
+
+test('what programs need is in the JSON', () => {
+  const one = q => JSON.parse(run(['--json', '-n', '1', '--', q]).stdout);
+  assert.deepEqual(one('std.BinaryHeap.push').where, ['T: Ord']);
+  assert.equal(one('std.BinaryHeap.push').add, undefined);
+  assert.match(one('uint.U128.split').add, /^blood pkg add uint/);
+});

@@ -1,0 +1,8 @@
+{
+  "name": "hematype",
+  "description": "Lets Claude look up Blood's standard library and packages by type before it writes a call",
+  "author": { "name": "Coordinate-Cat" },
+  "homepage": "https://coordinate-cat.github.io/hematype/",
+  "repository": "https://github.com/Coordinate-Cat/hematype",
+  "license": "MIT"
+}

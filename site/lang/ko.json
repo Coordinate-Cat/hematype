@@ -12,6 +12,9 @@
   "unknown": "{0}(이)라는 타입이 없습니다.",
   "mean": "{0}을(를) 찾으셨나요?",
 
+  "draft": "이 한국어 번역은 AI가 작성했으며 원어민의 검토를 받지 않았습니다.",
+  "draft.fix": "번역 오류 알리기",
+
   "err.before": "“{1}” 앞에 “{0}”이(가) 필요합니다",
   "err.end": "끝에 “{0}”이(가) 필요합니다",
   "err.type_before": "“{0}” 앞에 타입이 필요합니다",
@@ -89,6 +92,8 @@
   "web.cli": "터미널에서 사용하기",
   "web.cli.text": "같은 검색과 같은 그림을 Blood로 작성한 프로그램 하나로 쓸 수 있습니다. 오프라인에서도 동작합니다.",
   "web.cli.more": "다른 설치 방법",
+  "web.claude": "Claude Code에서 사용하기",
+  "web.claude.text": "이 플러그인을 설치하면 Claude가 호출 코드를 쓰기 전에 Hematype으로 함수를 찾아봅니다. 위의 명령을 사용하므로 먼저 설치하세요.",
   "web.from": "데이터 출처",
   "web.from.text": "std와 패키지 {1}개의 함수 {0}개를 Blood {2} 컴파일러의 출력에서 모았습니다. 내부용 이름, std.rt, C 내보내기, 프로젝트에서 가져올 수 없는 패키지, 그리고 Blood가 비공개로 바꿀 예정인 pub 없는 항목은 제외했습니다.",
   "web.checked": "확인 방법",
@@ -123,12 +128,12 @@
   "cli.key.choose": "선택",
   "cli.key.print": "표시 후 종료",
   "cli.key.copy": "호출 복사",
-  "cli.key.fail": "실패 숨기기",
-  "cli.key.services": "서비스 없음",
+  "cli.key.fail": "실패하지 않는 것만",
+  "cli.key.services": "서비스가 필요 없는 것만",
   "cli.key.more": "더 보기",
   "cli.key.quit": "종료",
   "cli.copied": "클립보드로 보냄",
-  "cli.safe": "실패 없음",
-  "cli.none": "서비스 없음",
+  "cli.safe": "실패하지 않는 것만",
+  "cli.none": "서비스가 필요 없는 것만",
   "cli.try": "예"
 }

@@ -55,6 +55,11 @@ fn Row.fit(r: Row, w: u64) -> Row {
     out
 }
 
+priv fn add_command(db: Db, f: Item) -> str {
+    let flags: str = if db.flags.get_view(f.pkg) is .Some(x) { x.to_owned() } else { "" }
+    "blood pkg add ${f.pkg} $flags".trim()
+}
+
 /// `whole` lines are for copying, so they don't wrap.
 struct Fact { key: str, rows: Vec<Row>, whole: bool = false }
 
@@ -83,8 +88,7 @@ priv fn detail(db: Db, h: Hit, t: Tongue, w: u64) -> Vec<Row> {
         if list.len() > 0 { facts.push(Fact { key: "fact.provide", rows: list }) }
     }
     if f.pkg != "std" {
-        let flags: str = if db.flags.get_view(f.pkg) is .Some(x) { x.to_owned() } else { "" }
-        facts.push(Fact { key: "fact.add", rows: [Row.of(.Plain, "blood pkg add ${f.pkg} $flags".trim())], whole: true })
+        facts.push(Fact { key: "fact.add", rows: [Row.of(.Plain, add_command(db, f))], whole: true })
     }
     facts.push(Fact { key: "fact.source", rows: [Row.of(.Dim, "https://github.com/anomalyco/blood/blob/v${db.version}/${f.file}#L${f.line}")], whole: true })
 

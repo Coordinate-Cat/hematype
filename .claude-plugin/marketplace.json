@@ -1,0 +1,12 @@
+{
+  "name": "hematype",
+  "owner": { "name": "Coordinate-Cat" },
+  "description": "Search the Blood programming language's functions by type, services and failures",
+  "plugins": [
+    {
+      "name": "hematype",
+      "source": "./plugin",
+      "description": "Lets Claude look up Blood's standard library and packages by type before it writes a call"
+    }
+  ]
+}

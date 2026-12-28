@@ -12,6 +12,9 @@
   "unknown": "No type is named {0}.",
   "mean": "Did you mean {0}?",
 
+  "draft": "",
+  "draft.fix": "",
+
   "err.before": "Expected “{0}” before “{1}”",
   "err.end": "Expected “{0}” at the end",
   "err.type_before": "Expected a type before “{0}”",
@@ -89,6 +92,8 @@
   "web.cli": "In your terminal",
   "web.cli.text": "The same search and the same figures, as one program written in Blood. It works offline.",
   "web.cli.more": "Other ways to install",
+  "web.claude": "With Claude Code",
+  "web.claude.text": "A plugin that has Claude look functions up here before it writes a call. It uses the command above, so install that first.",
   "web.from": "Where it comes from",
   "web.from.text": "{0} functions from std and {1} packages, as the Blood {2} compiler prints them. Left out: names marked internal, std.rt, C exports, packages a project can’t fetch, and items without pub, which Blood plans to make private.",
   "web.checked": "How it was checked",
@@ -123,12 +128,12 @@
   "cli.key.choose": "choose",
   "cli.key.print": "print",
   "cli.key.copy": "copy call",
-  "cli.key.fail": "can fail",
-  "cli.key.services": "services",
+  "cli.key.fail": "can’t fail only",
+  "cli.key.services": "no services only",
   "cli.key.more": "more",
   "cli.key.quit": "quit",
   "cli.copied": "Sent to the clipboard",
-  "cli.safe": "can’t fail",
-  "cli.none": "no services",
+  "cli.safe": "can’t fail only",
+  "cli.none": "no services only",
   "cli.try": "try"
 }

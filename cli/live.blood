@@ -109,6 +109,10 @@ fn State.frame(mut s: State, db: Db, o: Limits, t: Tongue, w: u64, height: u64) 
     if s.asked.trim().len() == 0 {
         side = logo(db, t, right - 2)
         side.push(Row.new())
+        if t.word(db, "draft").len() > 0 {
+            for r in wrap(Row.of(.Dim, "${t.word(db, "draft")} github.com/Coordinate-Cat/hematype/issues"), right - 4) { side.push(Row.of(.Plain, "  ").with(r)) }
+            side.push(Row.new())
+        }
         for x in ["str, str -> Vec<str>", "mut Vec<T>, T", "-> std.sys.SocketAddr", "str -> str needs {Fs}", "parse date"] {
             let r = Row.of(.Dim, "  ${t.word(db, "cli.try")}  ")
             r.add(.Hit, x)

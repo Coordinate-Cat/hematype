@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Hematype signature search</title>
-<meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, and draws each one as a box-drawing figure with its docs, a call to copy and a source link. In English and Japanese. Red and white, styled like a terminal. Similar to Hoogle for Haskell.">
+<meta name="claude:search" content="Hematype finds functions in the Blood programming language by type signature, required services (needs) and failures (fails), or by plain words. Type something like str, str -> Vec<str> and it ranks matches from the standard library and the official packages, and draws each one as a box-drawing figure with its docs, a call to copy and a source link. In English, Japanese, Chinese, Korean and Spanish. Fetching the page shows no results: programs read llms.txt beside it. Red and white, styled like a terminal. Similar to Hoogle for Haskell.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="alternate" type="text/plain" title="For AI assistants and other programs" href="https://coordinate-cat.github.io/hematype/llms.txt">
 <style>
 /* A terminal in blood red: every frame, wire and picture is a box-drawing character or a line that continues one. */
 @font-face{font-family:"JetBrains Mono";src:url(font/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:block}
@@ -38,6 +39,7 @@ header{background:var(--field);color:#fff;padding-block:22px 26px}
 .drop{text-shadow:.4px 0,-.4px 0}
 h1{line-height:0}h1 .art{font-size:clamp(17px,2.2vw,24px);line-height:1.267}
 .top p{margin-top:8px}
+#draft{font-size:13.5px}#draft a{color:var(--plasma)}
 .top label{margin-inline-start:auto;align-self:flex-start;flex:none}
 select{min-height:40px;border:1px solid #ffffff80;border-radius:0;background:var(--field);color:#fff;padding:6px 10px;font-size:16px;max-width:210px}
 .ask1{display:flex;align-items:center;background:#fff;color:#1c0b0d;border:3px double #a80f22;outline:3px solid #fff;font-size:clamp(17px,2vw,23px)}
@@ -58,11 +60,13 @@ select{min-height:40px;border:1px solid #ffffff80;border-radius:0;background:var
 .opt input{appearance:none;margin:0;white-space:pre;cursor:pointer}
 .opt:has(input:checked){color:var(--plasma);font-weight:700}
 @media(max-width:760px){.drop{display:none}.top{align-items:flex-start;gap:12px;flex-wrap:wrap}.top label{order:-1;width:100%;text-align:end;height:0}.top select{min-height:36px}#try,#svc{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#try>*,#svc>*{flex:none}}
+@media(max-width:400px){h1 .art{font-size:15px}.top select{max-width:104px}}
 </style>
+<noscript><p class="in">The search runs in your browser and needs JavaScript. AI assistants and other programs: read <a href="https://coordinate-cat.github.io/hematype/llms.txt">llms.txt</a>, which lists the same functions as plain text.</p></noscript>
 <header><div class="in">
   <div class="top">
     <pre class="art drop" id="drop" aria-hidden="true"></pre>
-    <div><h1 aria-label="Hematype"><span class="art" id="word" aria-hidden="true"></span></h1><p data-t="tagline"></p></div>
+    <div><h1 aria-label="Hematype"><span class="art" id="word" aria-hidden="true"></span></h1><p data-t="tagline"></p><p id="draft" hidden><span data-t="draft"></span> <a data-t="draft.fix"></a></p></div>
     <label><select id="lang" data-label="web.language"></select></label>
   </div>
   <div class="ask1"><span aria-hidden="true">&gt;</span><input id="q" type="text" data-label="web.search" placeholder="str, str -> Vec<str>" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
@@ -125,7 +129,8 @@ li #detail>h2{display:none}
 #asks li{padding:7px 0}
 #asks .go{font-weight:700}#asks p{color:var(--dim)}
 #cli p{margin-bottom:14px}#cli p:last-child{margin:14px 0 0}
-#cli .copy{border:1px dashed var(--line);padding:10px 12px}
+#claude p{margin-bottom:14px}
+#cli .copy,#claude .copy{border:1px dashed var(--line);padding:10px 12px}
 footer{background:var(--field);color:#fff;padding-block:34px}
 footer .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px 44px;font-size:14px}
 footer h2{margin-bottom:4px}footer a{color:#fff}
@@ -135,6 +140,7 @@ footer h2{margin-bottom:4px}footer a{color:#fff}
   <div>
     <section class="box"><h2 data-t="web.read"></h2><pre class="art" id="sample" aria-hidden="true"></pre><dl id="legend"></dl></section>
     <section class="box" id="cli"><h2 data-t="web.cli"></h2><p data-t="web.cli.text"></p><div id="install"></div><p><a href="https://github.com/Coordinate-Cat/hematype#in-your-terminal" data-t="web.cli.more"></a></p></section>
+    <section class="box" id="claude"><h2 data-t="web.claude"></h2><p data-t="web.claude.text"></p><div id="plugin"></div></section>
   </div>
   <section class="box"><h2 data-t="web.ask"></h2><ul id="asks"></ul></section>
 </section>
@@ -160,6 +166,7 @@ const ASK = [
   ['str -> Vec<u8> fails {}', 'safe'], ['str -> str needs {Fs, Env}', 'needs'], ['parse date', 'words'],
   ['fn find(hay: str, needle: str) -> Option<u64> {', 'paste']];
 const INSTALL = 'curl -fsSL https://coordinate-cat.github.io/hematype/install.sh | sh';
+const PLUGIN = '/plugin install hematype --marketplace Coordinate-Cat/hematype';
 const PAGE = 30;
 
 let items = [], env = {}, S = {}, count = {}, byHash = new Map(), found = [], last = null;
@@ -189,6 +196,10 @@ async function setLang(l) {
   $('legend').innerHTML = [['line', '─► ', 'in'], ['flow', '━━', 'hit'], ['line', '┄┄', 'opt'], ['flow', '◄━', 'mut'], ['svc', 'needs', 'svc'], ['err', 'fails', 'err'], ['flow', '■■■□□', 'meter']]
     .map(([c, t, k]) => `<dt class="${c}" aria-hidden="true">${t}</dt><dd>${esc(T('web.read.' + k))}</dd>`).join('');
   $('install').innerHTML = copyRow(INSTALL);
+  $('plugin').innerHTML = copyRow(PLUGIN);
+  // Only a translation that nobody has read yet has this message.
+  $('draft').hidden = !T('draft');
+  $('draft').querySelector('a').href = `https://github.com/Coordinate-Cat/hematype/issues/new?title=${encodeURIComponent(`Translation (${l}): `)}`;
   $('lang').value = l;
   $('scope').options[0].textContent = T('web.everything');
   about();
@@ -446,6 +457,8 @@ async function start(kept) {
     const old = JSON.parse(localStorage.getItem('hematype') || 'null');
     if (old && typeof old.q === 'string') Object.assign(st, old);
   } catch {}
+  const asked = new URLSearchParams(location.search).get('q');
+  if (asked !== null) Object.assign(st, { q: asked, svc: null, safe: false, scope: '', open: '' });
   if (kept && kept.st) Object.assign(st, kept.st);
   try { [langs, base] = await Promise.all([load('lang/list.json'), load('lang/en.json')]); } catch {}
   $('lang').innerHTML = Object.entries(langs).map(([k, v]) => `<option value="${esc(k)}" lang="${esc(k)}">${esc(v)}</option>`).join('');

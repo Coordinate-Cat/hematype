@@ -12,6 +12,9 @@
   "unknown": "没有名为 {0} 的类型。",
   "mean": "是否想找 {0}？",
 
+  "draft": "此中文界面由 AI 翻译，尚未经母语者校对。",
+  "draft.fix": "报告翻译问题",
+
   "err.before": "“{1}”之前应有“{0}”",
   "err.end": "末尾应有“{0}”",
   "err.type_before": "“{0}”之前应有类型",
@@ -89,6 +92,8 @@
   "web.cli": "在终端中使用",
   "web.cli.text": "同样的搜索，同样的图，由一个用 Blood 编写的程序提供。可离线使用。",
   "web.cli.more": "其他安装方式",
+  "web.claude": "在 Claude Code 中使用",
+  "web.claude.text": "安装此插件后，Claude 会先用 Hematype 查找函数，再编写调用。它使用上面的命令，请先安装该命令。",
   "web.from": "数据来源",
   "web.from.text": "来自 std 和 {1} 个包的 {0} 个函数，取自 Blood {2} 编译器的输出。未收录：标为内部的名称、std.rt、C 导出、项目无法获取的包，以及没有 pub 的项（Blood 计划将其设为私有）。",
   "web.checked": "验证方式",
@@ -123,12 +128,12 @@
   "cli.key.choose": "选择",
   "cli.key.print": "显示并退出",
   "cli.key.copy": "复制调用",
-  "cli.key.fail": "隐藏失败",
-  "cli.key.services": "无服务",
+  "cli.key.fail": "仅不会失败的",
+  "cli.key.services": "仅无需服务的",
   "cli.key.more": "更多",
   "cli.key.quit": "退出",
   "cli.copied": "已发送到剪贴板",
-  "cli.safe": "不会失败",
-  "cli.none": "无服务",
+  "cli.safe": "仅不会失败的",
+  "cli.none": "仅无需服务的",
   "cli.try": "示例"
 }

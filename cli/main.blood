@@ -1,7 +1,7 @@
 /// `hematype`: finds functions in Blood's standard library and packages by type, services and failures.
 namespace hematype
 
-priv const VERSION: str = "0.1.0"
+priv const VERSION: str = "0.2.0"
 
 struct Options {
     words: Vec<str> = [], limit: str = "8", have: Option<str> = .None, safe: bool = false, pkg: str = "", lang: Option<str> = .None,
@@ -109,6 +109,12 @@ priv fn help(db: Db, t: Tongue) -> Vec<Row> {
     rows.push(Row.of(.Plain, "-h, --help").indent())
     rows.push(Row.new())
     rows.push(Row.of(.Dim, t.word(db, "cli.exit")))
+    // Only a translation that nobody has read yet has this message.
+    if t.word(db, "draft").len() > 0 {
+        rows.push(Row.new())
+        rows.push(Row.of(.Dim, t.word(db, "draft")))
+        rows.push(Row.of(.Dim, "${t.word(db, "draft.fix")}: https://github.com/Coordinate-Cat/hematype/issues"))
+    }
     rows
 }
 fn Row.indent(r: Row) -> Row { Row.of(.Plain, "  ").with(r) }
@@ -165,7 +171,10 @@ priv fn json_line(db: Db, h: Hit, mut out: std.bytes.Bytes) {
     if f.ret_text.len() > 0 { std.json.push_str(mut out, f.ret_text) } else { out.push_str("null") }
     out.push_str(",\"needs\":"); json_list(mut out, f.needs)
     out.push_str(",\"fails\":"); json_list(mut out, f.fails)
+    let bounds = ["${g.name}: ${short(g.bound)}" for g in f.gen if g.bound.len() > 0]
+    if bounds.len() > 0 { out.push_str(",\"where\":"); json_list(mut out, bounds) }
     out.push_str(",\"call\":"); std.json.push_str(mut out, f.call())
+    if f.pkg != "std" { out.push_str(",\"add\":"); std.json.push_str(mut out, add_command(db, f)) }
     if h.typed { out.push_str(",\"closeness\":"); out.push_u64(level(h.fit)) }
     out.push_str(",\"notes\":")
     json_list(mut out, [Tongue { at: 0 }.say(db, y.say(db)) for y in h.why])

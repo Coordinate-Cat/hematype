@@ -34,11 +34,23 @@ This puts `hematype` in `~/.local/bin`, or in `$HEMATYPE_DIR`. There are program
 
 `hematype --help` lists the rest. If the lines don't meet in your terminal, use `--ascii`.
 
+## With Claude Code
+
+A plugin with one skill, which has Claude look a function up before it writes a call. It uses the `hematype` command, so install that first. Then, in Claude Code:
+
+    /plugin install hematype --marketplace Coordinate-Cat/hematype
+
+Without the plugin, a line in your project's `CLAUDE.md` does much of the same:
+
+    Before calling a function of Blood's std or packages, look it up: hematype --json -n 5 'str, str -> Vec<str>'
+
+Assistants that only fetch pages can read [llms.txt](https://coordinate-cat.github.io/hematype/llms.txt), which links to plain-text lists of every function. `?q=` in the page's address opens a search.
+
 ## Languages
 
 English, 日本語, 简体中文, 한국어 and Español, on the page and in the terminal. Both follow your system, and `?lang=ja` or `--lang ja` (or `HEMATYPE_LANG=ja`) sets one. Blood's keywords and docs stay as they are in the source.
 
-To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate it, and add it to `site/lang/list.json`. `node --test test/lang.test.mjs` checks that nothing is missing. Corrections are welcome, above all to the Chinese, Korean and Spanish, which no native speaker has read yet.
+To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate it, and add it to `site/lang/list.json`. `node --test test/lang.test.mjs` checks that nothing is missing. The Chinese, Korean and Spanish were translated by AI and no native speaker has read them yet. Both the page and the tool say so. [Tell us](https://github.com/Coordinate-Cat/hematype/issues) what is wrong. Once someone has read a language, empty its `draft` and `draft.fix` messages.
 
 ## Layout
 
@@ -53,6 +65,8 @@ To add a language, copy `site/lang/en.json` to `site/lang/<id>.json`, translate 
 | `build/update.sh` | Finds the newest Blood release and rebuilds if it is new |
 | `build/refresh.sh` | Rebuilds both for one Blood release |
 | `build/get-blood.sh` | Fetches one compiler release and checks its SHA-256 |
+| `plugin/`, `.claude-plugin/` | The Claude Code plugin |
+| `build/text.mjs` | Writes `site/llms.txt` and `site/api/`, when the site is published |
 | `cli/` | The command line tool, in Blood |
 | `build/cli.sh`, `build/pack.mjs` | Build it, with the index and the messages inside |
 | `build/build.mjs` | Turns the compiler's output into the index |
