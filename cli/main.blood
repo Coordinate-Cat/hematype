@@ -1,7 +1,7 @@
 /// `hematype`: finds functions in Blood's standard library and packages by type, services and failures.
 namespace hematype
 
-priv const VERSION: str = "0.2.0"
+priv const VERSION: str = "0.3.0"
 
 struct Options {
     words: Vec<str> = [], limit: str = "8", have: Option<str> = .None, safe: bool = false, pkg: str = "", lang: Option<str> = .None,
@@ -198,13 +198,14 @@ priv fn put(bytes: [u8]) -> u8 needs { std.sys.Stdio } {
 priv fn env_of(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, WinSys } {
         let a = read_args(std.os.args())
         let db = try { Db.open()? } catch { Bad { say } => return stop(say[0]) }
 
         // The language: asked for, then the locale, in the order that the C library reads it.
         let locale = ""
         for name in ["LC_ALL", "LC_MESSAGES", "LANG"] { if locale.len() == 0 { locale = env_of(name) } }
+        if locale.len() == 0 { locale = windows_locale() }
         let t = Tongue { at: lang_of_locale(db, locale) ?? 0 }
         let wish = a.lang.clone() ?? env_of("HEMATYPE_LANG")
         if wish.len() > 0 {
@@ -220,7 +221,7 @@ pub fn main() -> u8 {
         let tty = std.sys.Stdio.is_tty(1)
         let old = term == "dumb" || term == "linux" || (ctype.len() > 0 && !upper.contains("UTF-8") && !upper.contains("UTF8"))
         let paint = Paint {
-            color: !a.plain && env_of("NO_COLOR").len() == 0 && term != "dumb" && (tty || env_of("FORCE_COLOR").len() > 0),
+            color: !a.plain && env_of("NO_COLOR").len() == 0 && term != "dumb" && (tty && windows_colors() || env_of("FORCE_COLOR").len() > 0),
             // Without a UTF-8 locale the frames can't show. A piped C locale is common in CI and reads UTF-8 fine.
             ascii: a.ascii || (tty && old),
         }

@@ -17,7 +17,7 @@ const LANGS = Object.keys(JSON.parse(at('lang/list.json')));
 const words = Object.fromEntries(LANGS.map(l => [l, JSON.parse(at(`lang/${l}.json`))]));
 const say = (l, [k, ...a]) => words[l][k].replace(/\{(\d)\}/g, (_, i) => a[i]);
 
-const bin = process.env.HEMATYPE_BIN || fileURLToPath(new URL('../cli/hematype', import.meta.url));
+const bin = process.env.HEMATYPE_BIN || fileURLToPath(new URL(`../cli/hematype${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
 const run = (args, vars) => {
   const r = spawnSync(bin, args, { encoding: 'utf8', maxBuffer: 1 << 28, env: { PATH: process.env.PATH, LANG: 'en_US.UTF-8', ...vars } });
   if (r.error) throw r.error;

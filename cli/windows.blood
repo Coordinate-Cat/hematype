@@ -1,0 +1,37 @@
+/// What Windows needs beyond Blood's library: the language it is set to, and colors in a console.
+namespace hematype
+
+@derive(Copy)
+@repr(transparent)
+priv struct WinHandle { priv addr: u64 }
+
+extern service WinSys {
+    @target(os: "windows")
+    fn ui_language() -> u16 = "GetUserDefaultUILanguage";
+    @target(os: "windows")
+    fn std_handle(which: i32) -> Option<WinHandle> = "GetStdHandle";
+    @target(os: "windows")
+    fn console_mode(handle: u64, mut mode: u32) -> i32 = "GetConsoleMode";
+    @target(os: "windows")
+    fn set_console_mode(handle: u64, mode: u32) -> i32 = "SetConsoleMode";
+}
+
+/// The language of Windows, which sets no `LANG`. Empty elsewhere, and for a language that has no messages here.
+priv fn windows_locale() -> str needs { WinSys } {
+    if std.os.target() is .Windows {
+        // The low ten bits name the language, the rest the country.
+        return match WinSys.ui_language() & 0x3FF { 0x04 => "zh", 0x09 => "en", 0x0A => "es", 0x11 => "ja", 0x12 => "ko", _ => "" }
+    }
+    ""
+}
+
+/// Has a Windows console read color codes. `false` when it can't, as before Windows 10.
+priv fn windows_colors() -> bool needs { WinSys } {
+    if std.os.target() is .Windows {
+        let .Some(h) = WinSys.std_handle(-11) else { return false }
+        let mode: u32 = 0
+        if WinSys.console_mode(h.addr, mut mode) == 0 { return false }
+        return WinSys.set_console_mode(h.addr, mode | 0x4) != 0
+    }
+    true
+}

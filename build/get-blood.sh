@@ -6,10 +6,12 @@ case "$(uname -s) $(uname -m)" in
   'Linux x86_64') for=linux-x86_64 ;;
   'Linux aarch64' | 'Linux arm64') for=linux-arm64 ;;
   'Darwin arm64') for=macos-arm64 ;;
+  MINGW*' x86_64' | MSYS*' x86_64') for=windows-x86_64 ;;
   *) echo "Blood has no release for $(uname -sm)" >&2; exit 1 ;;
 esac
 base=https://github.com/anomalyco/blood/releases/download/v$ver
 file=blood-$ver-$for.tar.gz
+[ $for != windows-x86_64 ] || file=blood-$ver-$for.zip
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/$file" "$base/$file"
@@ -18,5 +20,8 @@ sum=sha256sum
 command -v sha256sum > /dev/null || sum='shasum -a 256'
 (cd "$tmp" && grep "  $file\$" SHA256SUMS.txt > one && $sum -c one)
 mkdir -p "$dir"
-tar -xzf "$tmp/$file" -C "$dir"
+case $file in
+  *.zip) unzip -q "$tmp/$file" -d "$dir" ;;
+  *) tar -xzf "$tmp/$file" -C "$dir" ;;
+esac
 "$dir/blood" --version
